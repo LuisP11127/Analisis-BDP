@@ -90,3 +90,13 @@ test('rompe la simetría entre neuronas y es estable ante variables casi constan
   assert.ok(Math.abs(spike - normal) < 0.25, `explosión por variable escasa: ${normal} -> ${spike}`);
   assert.ok(meta.validation > 0);
 });
+
+test('muestra repartida por partido: entran todos los tipos de mercado', async () => {
+  const { spreadSample } = await import('../docs/js/analysis/neural.js');
+  const list = [...Array(30)].map((_, i) => ({ market: i < 20 ? 'OU' : i < 25 ? 'OE' : 'OU.corners', pBase: 0.3 + i / 100 }));
+  const got = spreadSample(list, 15);
+  assert.equal(got.length, 15);
+  assert.equal(new Set(got).size, 15);
+  for (const m of ['OU', 'OE', 'OU.corners']) assert.ok(got.some((r) => r.market === m), m);
+  assert.deepEqual(spreadSample(list, 15), got, 'determinista');
+});

@@ -19,7 +19,7 @@ import { comboOdds, comboStatus, profitOf } from './analysis/outcomes.js';
 import { mergeRecords, recordFromSofascore } from './analysis/records.js';
 import { flashscoreRecords } from './flashscore-link.js';
 import { boxesFor } from './analysis/players.js';
-import { Corrector, isResult } from './analysis/neural.js';
+import { BLEND_VERSION, Corrector, isResult, MIN_NEW_ROWS } from './analysis/neural.js';
 import { LEVELS } from './analysis/picks.js';
 import { SELECTOR_METHODS, SEL_GENERAL, SEL_LADO, sideKey } from './selector.js';
 
@@ -76,6 +76,7 @@ export function compactAnalysis(result) {
       ...storedLeg(c, result.events),
       level: c.level,
       p: c.p,
+      ...(c.pRaw != null && c.pRaw !== c.p ? { pRaw: c.pRaw } : {}),
       pBase: c.pBase,
       odds: c.best.price,
       source: c.best.source,
@@ -123,6 +124,7 @@ export function trainingRows(result) {
     pBase: Math.round(c.pBase * 1e4) / 1e4,
     odds: c.best.price,
     fv: FEATURE_VERSION,
+    bv: BLEND_VERSION,
     y: null,
   }));
 }
@@ -650,13 +652,19 @@ export async function trainNetwork() {
     const file = await readRows(month, { fresh: true });
     for (const r of file?.rows || []) {
       if (!isResult(r.y)) continue;
-      if (r.market === 'OT' && r.sport === 'ice-hockey') continue; // QA38 histórico mal etiquetado como OT
+      // Solo filas con la fórmula actual: las anteriores tienen otra escala de
+      // probabilidad (y en hockey, "ambos marcan" mal leído como prórroga).
+      if ((r.bv || 1) < BLEND_VERSION) continue;
       const x = upgradeFeatures(r.x, r.fv);
       if (x) rows.push({ ...r, x });
     }
   }
   const net = new Corrector({ inputs: FEATURES.length });
-  net.train(rows.map((r) => ({ x: r.x, pBase: r.pBase, y: r.y, start: r.start, eventId: r.eventId })));
+  if (rows.length < MIN_NEW_ROWS) {
+    net.trained = false;
+    net.scale = 0;
+    net.meta = { trainedAt: new Date().toISOString(), samples: rows.length, reason: `Faltan resultados con la fórmula nueva del análisis estadístico: ${rows.length} de ${MIN_NEW_ROWS}` };
+  } else net.train(rows.map((r) => ({ x: r.x, pBase: r.pBase, y: r.y, start: r.start, eventId: r.eventId })));
   await store.write(MODEL, net.toJSON(), `Red neuronal: reentrenada con ${net.meta.samples} resultados`);
   return net;
 }

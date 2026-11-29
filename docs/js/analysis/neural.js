@@ -14,6 +14,12 @@ import { FEATURE_VERSION } from './features.js';
 export const isResult = (y) => typeof y === 'number' && y >= 0 && y <= 1;
 
 export const MIN_SAMPLES = 200; // resultados mínimos para empezar a corregir
+// Fórmula del análisis estadístico con la que se guardó cada fila. La red solo
+// aprende de filas con la fórmula actual: las anteriores tienen otra escala de
+// probabilidad y la red corregiría dos veces. Con la fórmula nueva se espera a
+// tener MIN_NEW_ROWS resultados antes de reentrenar.
+export const BLEND_VERSION = 2; // 2: mezcla modelo-mercado acotada (blend monótono)
+export const MIN_NEW_ROWS = 3000;
 const MIN_GAIN = 0.0015; // mejora mínima relativa en validación (~0.15 % de log-loss)
 const MAX_PER_EVENT = 15; // evita que un partido con 60 mercados monopolice la ventana
 const MAX_ROWS = 30000; // cubre ~2.000+ partidos completos (~35-45 días)
@@ -159,10 +165,11 @@ export class Corrector {
     }
 
     // Balanceo por partido: si hay eventId, cada partido aporta peso total 1 y hasta MAX_PER_EVENT filas.
-    const groups = groupBy(valid, (r) => (r.eventId != null ? `e:${r.eventId}` : `r:${r.start ?? 0}:${Math.random()}`));
+    let loose = 0; // filas sin partido: cada una es su propio grupo
+    const groups = groupBy(valid, (r) => (r.eventId != null ? `e:${r.eventId}` : `r:${loose++}`));
     const balanced = [];
     for (const [gid, list] of groups) {
-      const sub = list.length > MAX_PER_EVENT ? list.slice(0, MAX_PER_EVENT) : list;
+      const sub = list.length > MAX_PER_EVENT ? spreadSample(list, MAX_PER_EVENT) : list;
       const w = 1 / sub.length;
       for (const r of sub) balanced.push({ ...r, _gid: gid, _w: w });
     }
@@ -246,6 +253,15 @@ export class Corrector {
     if (o.featureVersion !== FEATURE_VERSION) net.trained = false; // variables distintas: no aplicar
     return net;
   }
+}
+
+// Muestra repartida de un partido: ordena por mercado y probabilidad y toma
+// filas a intervalos regulares, así entran todos los tipos de mercado (no solo
+// los primeros, que suelen ser resultado y totales). Determinista.
+export function spreadSample(list, n) {
+  const sorted = list.slice().sort((a, b) => String(a.market ?? '').localeCompare(String(b.market ?? '')) || (a.pBase ?? 0) - (b.pBase ?? 0));
+  const step = sorted.length / n;
+  return Array.from({ length: n }, (_, i) => sorted[Math.floor(i * step + step / 2)]);
 }
 
 function accuracy(rows, prob) {

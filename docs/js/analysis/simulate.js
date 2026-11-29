@@ -94,7 +94,42 @@ function addStat(stats, name, side, scope, v) {
   p[side] += v;
 }
 
+// Guion tras el descanso (fútbol): factores del 2.º tiempo según la ventaja al
+// descanso (lead = goles propios − del rival).
+const GOAL_PACE = (lead) => (lead >= 2 ? 0.88 : lead === -1 ? 1.06 : 1);
+const PUSH_STATS = (lead) => (lead <= -1 ? 1.14 : lead >= 2 ? 0.88 : 1); // córners y tiros
+const CARD_PACE = (htDiff) => (Math.abs(htDiff) <= 1 ? 1.06 : 0.9); // tarjetas y faltas
+
+// Promedio de cada factor sobre los marcadores posibles al descanso (Poisson):
+// se divide por él para que el guion cambie el reparto entre partidos pero no
+// el total esperado, que ya viene calibrado con las líneas de la casa.
+function scriptNorms(P) {
+  if (P._scriptNorms) return P._scriptNorms;
+  const pmf = (lam) => {
+    const out = [Math.exp(-lam)];
+    for (let k = 1; k <= 15; k++) out.push((out[k - 1] * lam) / k);
+    return out;
+  };
+  const ph = pmf(P.lh * P.h1);
+  const pa = pmf(P.la * P.h1);
+  const acc = { w: 0, goal: [0, 0], push: [0, 0], card: 0 };
+  for (let i = 0; i < ph.length; i++)
+    for (let j = 0; j < pa.length; j++) {
+      const w = ph[i] * pa[j];
+      const d = i - j;
+      acc.w += w;
+      acc.goal[0] += w * GOAL_PACE(d);
+      acc.goal[1] += w * GOAL_PACE(-d);
+      acc.push[0] += w * PUSH_STATS(d);
+      acc.push[1] += w * PUSH_STATS(-d);
+      acc.card += w * CARD_PACE(d);
+    }
+  P._scriptNorms = { goal: acc.goal.map((x) => x / acc.w), push: acc.push.map((x) => x / acc.w), card: acc.card / acc.w };
+  return P._scriptNorms;
+}
+
 function football(P, r) {
+  const norms = scriptNorms(P);
   const per = [
     [0, 0],
     [0, 0],
@@ -120,7 +155,7 @@ function football(P, r) {
   const htDiff = per[0][0] - per[0][1];
   for (const [team, lam, side] of teams) {
     const lead = side === 0 ? htDiff : -htDiff;
-    const goalPace = lead >= 2 ? 0.88 : lead === -1 ? 1.06 : 1;
+    const goalPace = GOAL_PACE(lead) / norms.goal[side];
     const g = poisson(lam * (1 - P.h1) * goalPace, r);
     for (let i = 0; i < g; i++) {
       const u = r();
@@ -137,8 +172,8 @@ function football(P, r) {
       for (let half = 0; half < 2; half++) {
         let m = mean * (half ? 1 - def.h1 : def.h1);
         if (half === 1) {
-          if (name === 'corners' || name === 'shots' || name === 'shots_on') m *= lead <= -1 ? 1.14 : lead >= 2 ? 0.88 : 1;
-          else if (name === 'cards' || name === 'fouls') m *= Math.abs(htDiff) <= 1 ? 1.06 : 0.9;
+          if (name === 'corners' || name === 'shots' || name === 'shots_on') m *= PUSH_STATS(lead) / norms.push[side];
+          else if (name === 'cards' || name === 'fouls') m *= CARD_PACE(htDiff) / norms.card;
         }
         const v = def.sd ? Math.max(0, Math.round(m + m * def.sd * normal(r))) : negBin(m, def.k, r);
         addStat(stats, name, side, half ? 'h2' : 'h1', v);
@@ -756,7 +791,7 @@ function setFromGames(gh, ga) {
 // En hockey, básquet y fútbol americano los empates en el tiempo reglamentario
 // son más frecuentes que con equipos independientes (los partidos parejos se
 // juegan distinto al final): se les da más peso. Béisbol: algo menos.
-const TIE_WEIGHT = { 'ice-hockey': 1.55, floorball: 1.4, basketball: 1.35, 'american-football': 1.4, handball: 1.3, baseball: 0.8 };
+const TIE_WEIGHT = { 'ice-hockey': 1.55, floorball: 1.4, basketball: 1.35, 'american-football': 1.5, handball: 1.3, baseball: 0.8 };
 
 function weightOf(rec, P) {
   if (rec.sport === 'football') return dixonColes(rec, P.lh, P.la);

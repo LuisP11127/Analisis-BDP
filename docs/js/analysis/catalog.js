@@ -258,7 +258,8 @@ export const SET_SPORTS = new Set(['tennis', 'volleyball', 'beach-volley', 'tabl
 function statOf(name, sport) {
   for (const [re, code] of STATS) {
     if (!re.test(name)) continue;
-    if (code === 'threes' && /handicap\b.*triples\b|triples\b.*handicap\b/.test(name) && !/tiros|puntos|jugador/.test(name)) continue;
+    // "Hándicap - Triples" es el hándicap de 3 vías (no triples de básquet), salvo en básquet.
+    if (code === 'threes' && sport !== 'basketball' && /handicap\b.*triples\b|triples\b.*handicap\b/.test(name) && !/tiros|puntos|jugador/.test(name)) continue;
     if (code === 'games' && sport !== 'tennis') continue;
     if (code === 'ast' && sport === 'football') continue; // asistencias de jugador
     if (code === 'doubles' && sport !== 'baseball') continue;

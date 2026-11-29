@@ -516,7 +516,7 @@ async function withoutExtension(browser, errors) {
     const table = await page.textContent('.panel table');
     check('calcula aciertos y ganancia por nivel', /%/.test(table), table.replace(/\s+/g, ' ').slice(0, 160));
     const netPanel = await page.textContent('.panel:has(h3:text-is("Entrenamiento de la red neuronal"))');
-    check('la red neuronal registra los resultados para aprender', /Faltan resultados: [1-9]\d* de 200/.test(netPanel), netPanel.replace(/\s+/g, ' ').slice(0, 200));
+    check('la red neuronal registra los resultados para aprender', /Faltan resultados con la fórmula nueva del análisis estadístico: [1-9]\d* de 3000/.test(netPanel), netPanel.replace(/\s+/g, ' ').slice(0, 200));
     await page.screenshot({ path: path.join(OUT, '3-historial.png'), fullPage: true });
 
     // 5) Análisis con red neuronal (tras analizar, los partidos quedan desmarcados)
@@ -527,7 +527,7 @@ async function withoutExtension(browser, errors) {
     await page.click('#run-nn');
     await page.waitForSelector('#tab-analisis .summary h2:has-text("red neuronal")', { timeout: 60000 });
     const nnBanner = await page.textContent('#tab-analisis .summary .banner');
-    check('el análisis con red neuronal explica su estado', /[1-9]\d* de 200/.test(nnBanner), nnBanner.slice(0, 160));
+    check('el análisis con red neuronal explica su estado', /[1-9]\d* de 3000/.test(nnBanner), nnBanner.slice(0, 160));
     const nnSummary = await page.textContent('#tab-analisis .summary');
     check('la red neuronal usa noticias de Flashscore, ESPN y FotMob', /Noticias · \d+ noticias/.test(nnSummary), nnSummary.match(/Noticias[^A-Z]*/)?.[0]);
     const compare = await page.textContent('#tab-analisis .compare');

@@ -2,7 +2,7 @@
 // de red neuronal y de las random bets (aciertos, ganancia y ROI por nivel y de
 // las combinadas), apuestas guardadas por día, sorteo de random bets y estado
 // de la red neuronal.
-import { MIN_SAMPLES } from '../analysis/neural.js';
+import { MIN_NEW_ROWS } from '../analysis/neural.js';
 import { BOOKMAKERS, LEVELS } from '../analysis/picks.js';
 import { STAT_NAME } from '../analysis/catalog.js';
 import { DERIVED, RANDOM, emptyMethodStats, hitRate, leagueKey, roi, totals } from '../history.js';
@@ -331,7 +331,7 @@ function networkPanel(app) {
         {},
         m.samples
           ? m.reason || `Con ${m.samples} resultados todavía no mejora al análisis estadístico; sigue aprendiendo.`
-          : `Aún sin entrenar: necesita al menos ${MIN_SAMPLES} selecciones con resultado.`,
+          : `Aún sin entrenar: necesita al menos ${MIN_NEW_ROWS} selecciones con resultado.`,
       ),
     );
     body.push(h('p', { class: 'note' }, 'Cada análisis guarda todas las selecciones evaluadas; al actualizar resultados la red se reentrena con ellas.'));

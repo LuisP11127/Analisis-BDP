@@ -116,6 +116,24 @@ test('rango opcional de cuotas (1.35 a 1.75) y exclusión de mercados con apuest
     { eventId: 4, sport: 'football', market: '1X2', line: null, key: '1X2|home|', p: 0.72, pMarket: 0.6, best: { price: 1.9, source: 'betano' } }, // fuera de 1.75
   ];
   assert.deepEqual(selectPicks(list).map((p) => p.eventId), [2]);
-  assert.deepEqual(selectPicks(list, { ...DEFAULT_SETTINGS, useOddsBand: false }).map((p) => p.eventId), [2, 4]);
+  // Sin el rango tampoco se excluye la zona de moneda al aire: entra con el descuento conservador.
+  assert.deepEqual(selectPicks(list, { ...DEFAULT_SETTINGS, useOddsBand: false }).map((p) => p.eventId).sort(), [2, 3, 4]);
   assert.deepEqual(selectPicks(list, { ...DEFAULT_SETTINGS, excludePushMarkets: false }).map((p) => p.eventId), [1, 2]);
+});
+
+test('mercados con grupo incompleto: mismos filtros con la probabilidad aproximada', () => {
+  const base = { eventId: 'e', sport: 'football', family: 'marcador', market: 'CS', sel: '1-0', line: null, key: 'CS|1-0|', best: { price: 1.5, source: 'apuestatotal' }, quality: 0.5 };
+  // Mercado aproximado 54.6 % (zona de azar) con modelo inflado: no sale con el rango activo.
+  assert.equal(selectPicks([{ ...base, p: 0.67, pMarket: null, pMarketLoose: 0.546 }]).length, 0);
+  // Con mercado aproximado 62 %: sale, con la probabilidad conservadora.
+  const [pick] = selectPicks([{ ...base, p: 0.72, pMarket: null, pMarketLoose: 0.62 }]);
+  assert.ok(pick && pick.p < 0.72 && pick.pRaw === 0.72, JSON.stringify(pick));
+});
+
+test('el pick guarda la probabilidad con la que se eligió su nivel', () => {
+  const [pick] = selectPicks([{ eventId: 'e', sport: 'football', family: 'resultado', market: '1X2', sel: 'home', line: null, key: '1X2|home|', p: 0.84, pMarket: 0.62, best: { price: 1.6, source: 'apuestatotal' } }]);
+  assert.equal(pick.pRaw, 0.84);
+  assert.ok(Math.abs(pick.p - (0.84 - 0.25 * 0.22 + 0.02)) < 1e-4, String(pick.p));
+  assert.equal(pick.level, 'alta');
+  assert.ok(Math.abs(pick.ev - (pick.p * 1.6 - 1)) < 1e-9);
 });

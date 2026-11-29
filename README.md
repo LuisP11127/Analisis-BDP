@@ -41,7 +41,7 @@ resultados. Funciona en el **celular y en la PC**:
   estadístico con lo que aprende de los resultados reales; además de los datos
   del partido usa las noticias de cada equipo (menciones, lesiones/sanciones y
   tono). Se reentrena cada vez que actualizas resultados y solo corrige cuando
-  mejora en partidos que no usó para entrenar (necesita al menos 200 resultados).
+  mejora en partidos que no usó para entrenar (necesita al menos 3000 resultados guardados con la fórmula actual del análisis estadístico; los anteriores tienen otra escala de probabilidad y no se usan).
 - **Picks por nivel de confianza**: alta (≥ 80 %), moderada-alta (70–80 %) y
   moderada (60–70 %), con la mejor cuota entre Apuesta Total y Betano, filtrando
   la zona de moneda al aire (~50 %) y acotando por defecto al rango rentable

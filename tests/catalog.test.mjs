@@ -170,3 +170,11 @@ test('regresiones de catálogo: QA38 hockey BTTS, Hándicap - Triples y Hándica
   assert.equal(labelOf('HCP', 'away', -2, 'football', names), 'Alianza +2 (hándicap asiático)');
   assert.equal(labelOf('HCP3', 'away', -2, 'football', names), 'Alianza +2 (hándicap 1x2)');
 });
+
+test('"Hándicap - Triples" es 3 vías salvo en básquet, donde son triples', () => {
+  const sels = [{ name: 'Universitario -1.5', price: 1.9 }, { name: 'Alianza Lima +1.5', price: 1.9 }];
+  const bkt = parseMarket('Hándicap de triples', sels, { sport: 'basketball', home: 'Universitario', away: 'Alianza Lima' });
+  assert.ok(bkt.outcomes.every((o) => o.market.includes('.threes')), JSON.stringify(bkt.outcomes.map((o) => o.market)));
+  const fut = parseMarket('Hándicap - Triples', [{ name: 'Universitario (-1)', price: 2.1 }, { name: 'Empate (-1)', price: 3.4 }, { name: 'Alianza Lima (+1)', price: 2.9 }], { sport: 'football', home: 'Universitario', away: 'Alianza Lima' });
+  assert.ok(fut.outcomes.every((o) => o.market === 'HCP3'));
+});

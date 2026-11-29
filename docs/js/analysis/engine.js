@@ -40,19 +40,24 @@ const UNDERSTAT_LEAGUES = { 17: 'EPL', 8: 'La_liga', 35: 'Bundesliga', 23: 'Seri
 const DETAILS_PER_CALL = 5;
 const BETTABLE = ['apuestatotal', 'betano'];
 
-// Probabilidad base: mezcla (en escala logit) del modelo y del mercado, con
-// amortiguación Cauchy ante divergencias extremas (p. ej. cruces de copa entre
-// divisiones distintas o plantillas alternativas, donde el modelo crudo no ve
-// la diferencia de categoría pero el mercado sí).
+// Probabilidad base: mezcla (en escala logit) del modelo y del mercado. La
+// diferencia del modelo respecto del mercado se acota con una curva monótona
+// que satura en ±tau (cuanto más discrepa el modelo, más empuja, pero nunca
+// más que tau): protege de cruces de copa entre divisiones o plantillas
+// alternativas, donde el modelo crudo no ve la diferencia y el mercado sí.
+// kind 'player': props de jugador, con datos propios del jugador (más peso al modelo).
+// loose: la probabilidad del mercado es aproximada (grupo incompleto).
+const TAU = { points: 0.5, tennis: 0.6, generic: 0.6, player: 1.0 };
+const W_MARKET = { points: 0.8, tennis: 0.76, generic: 0.76, player: 0.6 };
 export function blend(pModel, pMarket, quality, kind, { loose = false } = {}) {
   if (pModel == null && pMarket == null) return null;
   if (pMarket == null) return sigmoid(0.75 * logit(pModel)); // sin mercado: moderar el modelo
   if (pModel == null) return pMarket;
   const lMkt = logit(pMarket);
   const delta = logit(pModel) - lMkt;
-  const tau = kind === 'points' ? 0.5 : kind === 'tennis' || kind === 'generic' ? 0.6 : 0.75;
-  const deltaEff = loose ? clamp(delta, -1.2, 1.2) : delta / (1 + (delta / tau) ** 2);
-  let wMarket = kind === 'points' ? 0.8 : kind === 'tennis' || kind === 'generic' ? 0.76 : quality >= 0.6 ? 0.62 : 0.78;
+  const tau = TAU[kind] ?? 0.75;
+  const deltaEff = delta / Math.sqrt(1 + (delta / tau) ** 2);
+  let wMarket = W_MARKET[kind] ?? (quality >= 0.6 ? 0.62 : 0.78);
   if (loose) wMarket = Math.min(wMarket, 0.55);
   return sigmoid(lMkt + (1 - wMarket) * deltaEff);
 }
@@ -361,7 +366,7 @@ export function baseCandidates(ev, d, offers, { xg, simulations = SIMULATIONS } 
     const quality = c.via === 'jugador' ? c.playerQuality : c.via === 'simulación' ? qualityFor(spec, model, d, calibrated) : model?.quality ?? 0;
     // Sin datos del equipo para esa estadística no se inventa una probabilidad.
     if (exact == null && c.via === 'simulación' && quality < 0.25) continue;
-    const pBase = blend(c.pModel, pm, quality, kind, { loose: exact == null });
+    const pBase = blend(c.pModel, pm, quality, c.via === 'jugador' ? 'player' : kind, { loose: exact == null });
     const priceMap = prices.get(key) || {};
     const best = bestPrice(priceMap);
     if (pBase == null || !best) continue; // sin cuota no se puede apostar ni aprender
@@ -376,6 +381,8 @@ export function baseCandidates(ev, d, offers, { xg, simulations = SIMULATIONS } 
       family: familyOf(spec),
       pModel: c.pModel,
       pMarket: exact,
+      // Aproximada (grupo incompleto de la casa): para los filtros de picks cuando no hay exacta.
+      ...(exact == null && pm != null ? { pMarketLoose: Math.round(pm * 10000) / 10000 } : {}),
       pBase,
       quality,
       via: c.via || 'mercado',

@@ -81,19 +81,31 @@ export function inOddsRange(price, s = DEFAULT_SETTINGS) {
   return price >= min && price <= max;
 }
 
-// Probabilidad conservadora (descuenta discrepancia modelo-mercado) para evitar
-// la "maldición del optimizador" y excluir la zona de moneda al aire (~50%).
-function conservativeProb(c) {
-  if (c.pMarket == null) return c.p;
-  const statBacked = (c.family === 'cards' || c.family === 'corners' || c.family === 'jugador') && (c.quality ?? 0) >= 0.35;
-  const minAnchor = statBacked ? 0.52 : 0.55;
-  if (c.pMarket < minAnchor) return null;
-  return c.p - 0.25 * Math.abs(c.p - c.pMarket);
+// Probabilidad del mercado para los filtros: la exacta (grupo completo de la
+// casa, sin margen) o, si no hay, la aproximada (grupo incompleto: marcador
+// exacto, combinados, líneas de un solo lado).
+const marketProb = (c) => c.pMarket ?? c.pMarketLoose ?? null;
+
+// Probabilidad conservadora (descuenta la discrepancia modelo-mercado) para
+// evitar la "maldición del optimizador". Con el rango de cuotas activo,
+// además se excluye la zona de moneda al aire (mercado por debajo de ~55 %);
+// sin el rango se aceptan cuotas altas (mercado bajo), solo con el descuento.
+// null: la selección no puede ser pick.
+export function conservativeProb(c, s = DEFAULT_SETTINGS) {
+  const pm = marketProb(c);
+  if (pm == null) return c.p;
+  if (s.useOddsBand !== false) {
+    const statBacked = (c.family === 'cards' || c.family === 'corners' || c.family === 'jugador') && (c.quality ?? 0) >= 0.35;
+    if (pm < (statBacked ? 0.52 : 0.55)) return null;
+  }
+  return c.p - 0.25 * Math.abs(c.p - pm);
 }
 
 // Por cada partido y nivel, elige la mejor selección calibrada (evitando
 // sobreestimaciones frente al mercado y líneas nulas si así se configuró).
 // Los mercados de jugador van aparte: un partido puede dar un pick del partido y otro de jugador.
+// El pick guarda la probabilidad con la que se decidió su nivel (p) y la del
+// análisis sin descontar (pRaw).
 export function selectPicks(candidates, s = DEFAULT_SETTINGS) {
   const picks = [];
   const valid = [];
@@ -101,21 +113,23 @@ export function selectPicks(candidates, s = DEFAULT_SETTINGS) {
     if (!c.best || !allowedGroup(c, s)) continue;
     if (!inOddsRange(c.best.price, s)) continue;
     if (s.excludePushMarkets && isPushMarket(c)) continue;
-    const pCons = conservativeProb(c);
+    const pCons = conservativeProb(c, s);
     if (pCons == null) continue;
+    const known = marketProb(c) != null;
     // Evita cuotas con margen abusivo cuando conocemos la probabilidad de mercado.
-    if (c.pMarket != null && pCons * c.best.price < 0.94) continue;
-    const pLevel = c.pMarket == null ? c.p : Math.min(c.p, pCons + 0.02);
+    if (known && pCons * c.best.price < 0.94) continue;
+    const pLevel = known ? Math.min(c.p, pCons + 0.02) : c.p;
     const lvl = levelOf(pLevel, s);
-    if (lvl) valid.push({ c, pCons, lvl });
+    if (lvl) valid.push({ c, pCons, pLevel, lvl, known });
   }
   for (const list of groupBy(valid, ({ c }) => `${c.eventId}|${c.family === 'jugador' ? 'jugador' : 'partido'}`).values()) {
     for (const level of LEVELS) {
       const inLevel = list.filter(({ lvl }) => lvl === level.id);
       if (!inLevel.length) continue;
-      const score = ({ c, pCons }) => (c.pMarket == null ? c.p * c.best.price : (pCons * c.best.price - 1) + 0.25 * (pCons - 0.6));
-      const { c: best } = inLevel.reduce((a, b) => (score(b) > score(a) ? b : a));
-      picks.push({ ...best, level: level.id });
+      const score = ({ c, pCons, known }) => (known ? pCons * c.best.price - 1 + 0.25 * (pCons - 0.6) : c.p * c.best.price);
+      const { c: best, pLevel } = inLevel.reduce((a, b) => (score(b) > score(a) ? b : a));
+      const p = Math.round(pLevel * 10000) / 10000;
+      picks.push({ ...best, pRaw: best.p, p, ev: p * best.best.price - 1, level: level.id });
     }
   }
   return picks.sort((a, b) => levelRank(a.level) - levelRank(b.level) || b.p - a.p);
@@ -182,7 +196,7 @@ export function buildCombos(candidates, s = DEFAULT_SETTINGS, sources = ['apuest
   const minLegOdds = Math.min(s.minOdds ?? 1.15, 1.18);
   for (const source of sources) {
     const options = candidates
-      .filter((c) => c.p >= s.comboMinProb && c.prices?.[source] >= minLegOdds && allowedGroup(c, s) && (!s.excludePushMarkets || !isPushMarket(c)) && (c.pMarket == null || c.pMarket >= 0.55))
+      .filter((c) => c.p >= s.comboMinProb && c.prices?.[source] >= minLegOdds && allowedGroup(c, s) && (!s.excludePushMarkets || !isPushMarket(c)) && (marketProb(c) == null || marketProb(c) >= 0.55))
       .map((c) => ({ key: c.key, eventId: c.eventId, p: c.p, price: c.prices[source] }));
     for (const target of s.comboTargets) {
       const used = new Set();

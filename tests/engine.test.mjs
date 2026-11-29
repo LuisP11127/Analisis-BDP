@@ -182,3 +182,20 @@ test('el análisis se guarda en el día de la mayoría de sus partidos', async (
   assert.equal(analysisDate([at('2026-11-07T04:30:00Z'), at('2026-11-07T18:00:00Z'), at('2026-11-07T20:00:00Z'), at('2026-11-08T01:00:00Z')]), '2026-11-07');
   assert.equal(analysisDate([]), null);
 });
+
+test('blend: monótono, acotado y con peso propio para jugadores', async () => {
+  const { blend } = await import('../docs/js/analysis/engine.js');
+  for (const kind of ['points', 'goals', 'player']) {
+    let prev = 0;
+    for (const pm of [0.5, 0.6, 0.7, 0.8, 0.9, 0.97, 0.995]) {
+      const p = blend(pm, 0.5, 0.55, kind);
+      assert.ok(p >= prev - 1e-12, `${kind}: ${pm} -> ${p} < ${prev}`);
+      prev = p;
+    }
+    assert.ok(prev < 0.62, `${kind} acotado: ${prev}`);
+  }
+  // Los jugadores pesan más que el modelo de equipo.
+  assert.ok(blend(0.8, 0.5, 0.5, 'player') > blend(0.8, 0.5, 0.5, 'points') + 0.03);
+  // Con el mercado aproximado (grupo incompleto) también se acota.
+  assert.ok(blend(0.95, 0.546, 0.55, 'goals', { loose: true }) < 0.64); // antes, sin acotar: 0.674
+});
