@@ -14,31 +14,41 @@ test('lado de cada selección', () => {
   assert.equal(sideKey('!1X2~home~+OU~over~2.5'), 'otro');
 });
 
-test('inversa: más ↔ menos, local ↔ visitante y doble oportunidad', () => {
+test('inversa exacta: binarios, 1X2 → doble oportunidad, y bloqueo de HCP3/OU3', () => {
   assert.deepEqual(inverseOf('OU', 'over', 2.5), { market: 'OU', sel: 'under', line: 2.5 });
   assert.deepEqual(inverseOf('OU.corners@h1', 'under', 4.5), { market: 'OU.corners@h1', sel: 'over', line: 4.5 });
   assert.deepEqual(inverseOf('HCP', 'home', -1.5), { market: 'HCP', sel: 'away', line: -1.5 });
-  assert.deepEqual(inverseOf('1X2', 'home', null), { market: '1X2', sel: 'away', line: null });
+  assert.deepEqual(inverseOf('ML', 'home', null), { market: 'ML', sel: 'away', line: null });
+  // En 1X2 (3 vías), el complemento matemático es Doble Oportunidad para no perder con el empate.
+  assert.deepEqual(inverseOf('1X2', 'home', null), { market: 'DC', sel: 'X2', line: null });
+  assert.deepEqual(inverseOf('1X2', 'away', null), { market: 'DC', sel: '1X', line: null });
+  assert.deepEqual(inverseOf('1X2@h1', 'home', null), { market: 'DC@h1', sel: 'X2', line: null });
   assert.deepEqual(inverseOf('BTTS', 'yes', null), { market: 'BTTS', sel: 'no', line: null });
   assert.deepEqual(inverseOf('DC', '1X', null), { market: '1X2', sel: 'away', line: null });
   assert.deepEqual(inverseOf('DC@h1', 'X2', null), { market: '1X2@h1', sel: 'home', line: null });
   assert.deepEqual(inverseOf('1X2', 'draw', null), { market: 'DC', sel: '12', line: null });
+  assert.equal(inverseOf('HCP3', 'home', -1), null, 'HCP3 no tiene complemento binario');
+  assert.equal(inverseOf('OU3', 'over', 2), null, 'OU3 no tiene complemento binario');
   assert.equal(inverseOf('CS', '2-1', null), null);
   // El hándicap del visitante con la misma línea (la del local) es el lado contrario.
   const rec = { state: 'finalizado', final: [1, 0] };
   assert.equal(evaluate('HCP', 'home', -1.5, rec), 'lost');
   assert.equal(evaluate('HCP', 'away', -1.5, rec), 'won');
+  // Y en 1X2 home vs DC X2 con empate 1-1: 1X2 home pierde y DC X2 gana.
+  const drawRec = { sport: 'football', state: 'finalizado', final: [1, 1], per: [[1, 1], [0, 0]], nReg: 2 };
+  assert.equal(evaluate('1X2', 'home', null, drawRec), 'lost');
+  assert.equal(evaluate('DC', 'X2', null, drawRec), 'won');
 });
 
-test('regla: 10 resueltas, 67% o más directa, 33% o menos inversa', () => {
+test('regla con cota de Wilson: exige extremos reales fuera de la zona de azar (40%–60%)', () => {
   assert.equal(ruleFor(st(9, 0)), null, 'menos de 10 resueltas');
-  assert.equal(ruleFor(st(8, 2)), 'directa');
-  assert.equal(ruleFor(st(2, 1)), null);
-  assert.equal(ruleFor(st(20, 10)), 'directa', '66,7% se ve como 67%');
+  assert.equal(ruleFor(st(8, 2)), 'directa', '80% en 10 supera Wilson >= 60%');
+  assert.equal(ruleFor(st(7, 3)), null, '70% en solo 10 aún solapa la zona de azar');
+  assert.equal(ruleFor(st(21, 9)), 'directa', '70% en 30 sí supera Wilson >= 60%');
   assert.equal(ruleFor(st(6, 6)), null);
-  assert.equal(ruleFor(st(4, 11)), 'inversa', '27%');
-  assert.equal(ruleFor(st(5, 10)), 'inversa', '33,3% se ve como 33%');
-  assert.equal(ruleFor(st(7, 13)), null, '35%');
+  assert.equal(ruleFor(st(2, 8)), 'inversa', '20% en 10 queda bajo Wilson <= 40%');
+  assert.equal(ruleFor(st(4, 11)), 'inversa', '27% en 15 queda bajo Wilson <= 40%');
+  assert.equal(ruleFor(st(3, 7)), null, '30% en solo 10 aún puede ser ruido');
 });
 
 // Totales de "Por deporte" de un método.
@@ -66,21 +76,21 @@ const cand = (eventId, sport, market, sel, line, p, price, extra = {}) => ({
   ...extra,
 });
 
-test('selector: directas, inversas, sin picks de valor y "Est + Red Neu"', () => {
-  const over = cand(1, 'football', 'OU', 'over', 2.5, 0.82, 1.2); // ev < 0
-  const valor = cand(1, 'football', 'BTTS', 'yes', null, 0.8, 1.5); // ev 0.2: tiene valor, no entra
-  const hcp = cand(2, 'basketball', 'HCP', 'home', -4.5, 0.7, 1.4); // ev -0.02
+test('selector: directas, inversas, incluye picks con valor positivo y "Est + Red Neu"', () => {
+  const over = cand(1, 'football', 'OU', 'over', 2.5, 0.82, 1.45);
+  const valor = cand(1, 'football', 'BTTS', 'yes', null, 0.8, 1.5); // ev +0.20: ahora SÍ entra
+  const hcp = cand(2, 'basketball', 'HCP', 'home', -4.5, 0.7, 1.45);
   const hcpAway = cand(2, 'basketball', 'HCP', 'away', -4.5, 0.3, 2.6);
   const result = (method, picks) => ({ method, created: '2026-11-17T10:00:00Z', run: '2026-11-17T10:00:00Z', date: '2026-11-17', events, picks, candidates: [over, valor, hcp, hcpAway] });
   const est = methodTotals(
     { football: { [LEAGUE]: { total: st(88, 22), ambos: st(20, 2) } }, basketball: { [EURO]: { handicap: st(4, 11) } } },
-    { football: { [LEAGUE]: { total: { over: st(5, 5) } } }, basketball: { [EURO]: { handicap: { home: st(3, 7) } } } },
+    { football: { [LEAGUE]: { total: { over: st(5, 5) } } }, basketball: { [EURO]: { handicap: { home: st(2, 8) } } } },
   );
   const rn = methodTotals({ football: { [LEAGUE]: { total: st(9, 1) } } }, {});
   const sel = buildSelector({ estadistico: result('estadistico', [over, valor, hcp]), red_neuronal: result('red_neuronal', [over]) }, { estadistico: est, red_neuronal: rn });
 
   const g = sel[SEL_GENERAL];
-  assert.equal(g.length, 2, 'el pick de valor no entra');
+  assert.equal(g.length, 3, 'los picks con valor positivo también entran si el mercado cumple la regla');
   const ou = g.find((p) => p.market === 'OU');
   assert.deepEqual(ou.methods, ['estadistico', 'red_neuronal']);
   assert.equal(ou.inverse, false);
@@ -93,7 +103,7 @@ test('selector: directas, inversas, sin picks de valor y "Est + Red Neu"', () =>
   assert.equal(inv.orig.sel, 'home');
   assert.deepEqual(inv.methods, ['estadistico']);
 
-  // Por lado: Más (50%) no cumple; hándicap local (30%) va a la inversa.
+  // Por lado: Más (50%) no cumple; hándicap local (20%) va a la inversa.
   const l = sel[SEL_LADO];
   assert.equal(l.length, 1);
   assert.equal(l[0].inverse, true);

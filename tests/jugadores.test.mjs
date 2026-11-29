@@ -148,7 +148,7 @@ test('margen de la casa por jugador y línea', () => {
 });
 
 test('los picks de jugador salen además del pick del partido', () => {
-  const base = { eventId: 'e1', best: { price: 1.8, source: 'apuestatotal' } };
+  const base = { eventId: 'e1', best: { price: 1.65, source: 'apuestatotal' } };
   const cands = [
     { ...base, key: 'a', market: 'ML', family: 'resultado', p: 0.82 },
     { ...base, key: 'b', market: 'PL.pts#jalen_brunson', family: 'jugador', p: 0.85 },
@@ -157,7 +157,7 @@ test('los picks de jugador salen además del pick del partido', () => {
   assert.deepEqual(picks.map((p) => p.key).sort(), ['a', 'b']);
   assert.deepEqual(selectPicks(cands, { ...selectPicksDefaults(), marketGroups: ['principales'] }).map((p) => p.key), ['a']);
 });
-const selectPicksDefaults = () => ({ alta: 0.8, moderadaAlta: 0.7, moderada: 0.6, minOdds: 1.15 });
+const selectPicksDefaults = () => ({ alta: 0.8, moderadaAlta: 0.7, moderada: 0.6, useOddsBand: true, minOdds: 1.35, maxOdds: 1.75 });
 
 test('liquidación con la ficha del partido', () => {
   const { games } = sample();

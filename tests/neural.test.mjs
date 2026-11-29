@@ -67,3 +67,26 @@ test('las filas pendientes (sin resultado) no se usan para entrenar', async () =
   assert.equal(meta.samples, 0);
   assert.equal(net.trained, false);
 });
+
+test('rompe la simetría entre neuronas y es estable ante variables casi constantes', () => {
+  const r = rng(19);
+  const rows = Array.from({ length: 800 }, (_, i) => {
+    // Variable 5 casi siempre 0 (como noticias o jugador en otros deportes).
+    const x = [r() * 2 - 1, r() * 2 - 1, r() * 2 - 1, 0, 0, i === 10 ? 0.002 : 0];
+    const pBase = 0.4 + 0.4 * r();
+    const pTrue = sigmoid(logit(pBase) + 1.1 * x[0] - 0.9 * x[1]);
+    return { x, pBase, y: r() < pTrue ? 1 : 0, start: Math.floor(i / 4), eventId: `ev_${Math.floor(i / 4)}` };
+  });
+  const net = new Corrector({ inputs: INPUTS });
+  const meta = net.train(rows);
+  assert.equal(net.trained, true);
+  // Las neuronas ocultas aprenden pesos distintos (sin colapso de rango 1).
+  const diff = net.W1[0].reduce((s, v, k) => s + Math.abs(v - net.W1[1][k]), 0);
+  assert.ok(diff > 0.05, `neuronas colapsadas: diff=${diff}`);
+  // Un pico en la variable casi constante (índice 5) no dispara la predicción.
+  assert.ok(net.std[5] >= 0.1);
+  const normal = net.predict([0.2, -0.2, 0, 0, 0, 0], 0.6);
+  const spike = net.predict([0.2, -0.2, 0, 0, 0, 1.0], 0.6);
+  assert.ok(Math.abs(spike - normal) < 0.25, `explosión por variable escasa: ${normal} -> ${spike}`);
+  assert.ok(meta.validation > 0);
+});

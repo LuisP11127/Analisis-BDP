@@ -40,16 +40,21 @@ const UNDERSTAT_LEAGUES = { 17: 'EPL', 8: 'La_liga', 35: 'Bundesliga', 23: 'Seri
 const DETAILS_PER_CALL = 5;
 const BETTABLE = ['apuestatotal', 'betano'];
 
-// Probabilidad base: mezcla (en escala logit) del modelo y del mercado. El
-// mercado pesa más cuando el modelo tiene pocos datos o es un deporte sin
-// modelo propio. loose: la del mercado es aproximada (grupo incompleto).
+// Probabilidad base: mezcla (en escala logit) del modelo y del mercado, con
+// amortiguación Cauchy ante divergencias extremas (p. ej. cruces de copa entre
+// divisiones distintas o plantillas alternativas, donde el modelo crudo no ve
+// la diferencia de categoría pero el mercado sí).
 export function blend(pModel, pMarket, quality, kind, { loose = false } = {}) {
   if (pModel == null && pMarket == null) return null;
-  if (pMarket == null) return sigmoid(0.85 * logit(pModel)); // sin mercado: moderar el modelo
+  if (pMarket == null) return sigmoid(0.75 * logit(pModel)); // sin mercado: moderar el modelo
   if (pModel == null) return pMarket;
-  let wMarket = kind === 'tennis' || kind === 'generic' ? 0.7 : quality >= 0.6 ? 0.55 : 0.75;
-  if (loose) wMarket = Math.min(wMarket, 0.5);
-  return sigmoid(wMarket * logit(pMarket) + (1 - wMarket) * logit(pModel));
+  const lMkt = logit(pMarket);
+  const delta = logit(pModel) - lMkt;
+  const tau = kind === 'points' ? 0.5 : kind === 'tennis' || kind === 'generic' ? 0.6 : 0.75;
+  const deltaEff = loose ? clamp(delta, -1.2, 1.2) : delta / (1 + (delta / tau) ** 2);
+  let wMarket = kind === 'points' ? 0.8 : kind === 'tennis' || kind === 'generic' ? 0.76 : quality >= 0.6 ? 0.62 : 0.78;
+  if (loose) wMarket = Math.min(wMarket, 0.55);
+  return sigmoid(lMkt + (1 - wMarket) * deltaEff);
 }
 
 function bestPrice(prices) {

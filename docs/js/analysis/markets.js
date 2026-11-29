@@ -51,7 +51,8 @@ export function selectionLabel(c, ev, unit = 'goles') {
       return c.sel === 'yes' ? 'Ambos marcan: Sí' : 'Ambos marcan: No';
     case 'HCP': {
       const line = c.sel === 'home' ? c.line : -c.line;
-      return `${c.sel === 'home' ? home : away} ${line > 0 ? '+' : ''}${line} (hándicap)`;
+      const asianKind = line != null && !isHalfLine(Number(line)) ? ' asiático' : '';
+      return `${c.sel === 'home' ? home : away} ${line > 0 ? '+' : ''}${line} (hándicap${asianKind})`;
     }
     default:
       return `${c.market} ${c.sel}`;

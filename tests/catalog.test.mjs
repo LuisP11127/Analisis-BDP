@@ -145,3 +145,28 @@ test('hándicap 1x2 con varias líneas en el mismo mercado (Apuesta Total)', asy
   assert.equal(evaluate('HCP3', 'away', -1, rec(1, 1)), 'won');
   assert.equal(evaluate('HCP3', 'away', -1, rec(1, 0)), 'lost');
 });
+
+test('regresiones de catálogo: QA38 hockey BTTS, Hándicap - Triples y Hándicap 1.er tiempo con empate', async () => {
+  const { parseMarket } = await import('../docs/js/analysis/catalog.js');
+  const names = { home: 'Universitario', away: 'Alianza' };
+  // Hockey: "(incl. tiempo extra)" en "Ambos equipos marcan" es BTTS, no OT (¿habrá prórroga?).
+  const hk = parseMarket('Ambos equipos marcan (incl. tiempo extra)', [{ name: 'Sí', price: 1.15 }, { name: 'No', price: 4.8 }], { sport: 'ice-hockey', home: 'Rangers', away: 'Bruins' });
+  assert.deepEqual(keysOf(hk), ['BTTS|yes|', 'BTTS|no|']);
+  // Fútbol: "Hándicap - Triples" es hándicap 1x2 de goles, no triples de básquet.
+  const tri = parseMarket(
+    'Hándicap - Triples',
+    [{ name: 'Universitario (-1)', price: 2.5 }, { name: 'Empate (-1)', price: 3.4 }, { name: 'Alianza (+1)', price: 2.6 }],
+    { sport: 'football', ...names },
+  );
+  assert.deepEqual(keysOf(tri), ['HCP3|home|-1', 'HCP3|draw|-1', 'HCP3|away|-1']);
+  // Fútbol: "Hándicap Primer Tiempo" con opción de empate se promueve a HCP3@h1 (no HCP asiático).
+  const ht = parseMarket(
+    'Hándicap Primer Tiempo',
+    [{ name: 'Universitario (-1)', price: 4.2 }, { name: 'Empate (-1)', price: 2.9 }, { name: 'Alianza (+1)', price: 1.55 }],
+    { sport: 'football', ...names },
+  );
+  assert.deepEqual(keysOf(ht), ['HCP3@h1|home|-1', 'HCP3@h1|draw|-1', 'HCP3@h1|away|-1']);
+  // Etiqueta explícita para hándicap asiático entero frente a .5 y 1x2.
+  assert.equal(labelOf('HCP', 'away', -2, 'football', names), 'Alianza +2 (hándicap asiático)');
+  assert.equal(labelOf('HCP3', 'away', -2, 'football', names), 'Alianza +2 (hándicap 1x2)');
+});

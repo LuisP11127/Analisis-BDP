@@ -258,6 +258,7 @@ export const SET_SPORTS = new Set(['tennis', 'volleyball', 'beach-volley', 'tabl
 function statOf(name, sport) {
   for (const [re, code] of STATS) {
     if (!re.test(name)) continue;
+    if (code === 'threes' && /handicap\b.*triples\b|triples\b.*handicap\b/.test(name) && !/tiros|puntos|jugador/.test(name)) continue;
     if (code === 'games' && sport !== 'tennis') continue;
     if (code === 'ast' && sport === 'football') continue; // asistencias de jugador
     if (code === 'doubles' && sport !== 'baseball') continue;
@@ -499,11 +500,11 @@ function typeFromName(name, sport) {
   if (/goles exactos|rango(?! de resultados)|^total de corners$/.test(name)) return 'CNT';
   if (/cantidad de sets en el partido|gana exactamente|goles exactos/.test(name)) return 'CNT';
   if (/3-way total|3 opciones|tres opciones/.test(name)) return 'OU3';
-  if (/handicap.*(triple|- triples)|handicap resultado del partido|handicap - triple|- triples|handicap 1x2/.test(name)) return 'HCP3';
+  if (/handicap.*(triple|- triples|3 opciones|tres opciones)|handicap resultado del partido|handicap - triple|- triples|handicap 1x2/.test(name)) return 'HCP3';
   if (/handicap|hand\b|linea de puck|run line|linea de carreras/.test(name)) return 'HCP';
   if (/doble oportunidad/.test(name)) return 'DC';
   if (/apuesta sin empate|primer equipo en anotar apuesta sin empate/.test(name)) return 'ML';
-  if (/ambos equipos anotan|ambos equipos reciben|ambos jugadores ganan un set/.test(name)) return 'BTTS';
+  if (/ambos (equipos )?(anotan|marcan)|ambos equipos reciben|ambos jugadores ganan un set/.test(name)) return 'BTTS';
   if (/primer equipo en anotar \d goles|carrera a \d|carrera a x/.test(name)) return 'RACE';
   if (/(gol|tarjeta|anotacion|carrera).*(antes|despues|luego) del? (minuto )?\d|primer gol antes|gol anotado despues|gol anotado entre/.test(name) && !/hora del|proximo gol antes/.test(name)) return 'WINDOW';
   if (/proximo gol|primer equipo en anotar|primer break|proximo equipo en recibir la tarjeta roja|^primer gol$/.test(name)) return 'FIRST';
@@ -516,7 +517,7 @@ function typeFromName(name, sport) {
   if (/en todos los periodos (mas de|menos)|goles anotados en cada tiempo|goles anotados en ambos tiempos/.test(name)) return 'ALLPER';
   if (/gana a cero/.test(name)) return 'CLEAN';
   if (/gana luego de ir perdiendo/.test(name)) return 'COMEBACK';
-  if (/tiempo extra|tiempo suplementario|entradas extra/.test(name)) return 'OT';
+  if (/tiempo extra|tiempo suplementario|entradas extra/.test(name.replace(/\([^)]*(?:incl|inc|inclu)[^)]*\)/g, ''))) return 'OT';
   if (/setcast/.test(name)) return 'SEQ';
   if (/ganador del primer juego de servicio/.test(name)) return 'SVC1';
   if (/equipo con mas|mas quiebres|mas aces|mas faltas dobles|mas 180s|mas alto checkout/.test(name)) return 'MOST';
@@ -643,14 +644,16 @@ export function parseMarket(rawName, selections = [], ctx = {}) {
     }
     case 'HCP':
     case 'HCP3': {
-      const spec = { ...base, t: type, stat: stat === 'sets' ? 'score' : stat };
+      const hasDrawSel = sels.some((s) => sideOf(s.text.replace(/\(?[+-]?\d+(\.\d+)?\)?/g, ' ').replace(/\s+/g, ' ').trim()) === 'draw');
+      const hcpType = type === 'HCP' && hasDrawSel && !/asiatico/.test(name) ? 'HCP3' : type;
+      const spec = { ...base, t: hcpType, stat: stat === 'sets' ? 'score' : stat };
       if (sport === 'tennis' && /set/.test(name) && !/games|juegos/.test(name)) spec.stat = 'score';
       if (sport === 'tennis' && /games|juegos/.test(name)) spec.stat = 'games';
       for (const s of sels) {
         const side = sideOf(s.text.replace(/\(?[+-]?\d+(\.\d+)?\)?/g, ' ').replace(/\s+/g, ' ').trim());
         const value = Number.isFinite(num(s.text)) ? num(s.text) : Number.isFinite(s.line) ? s.line : NaN;
         if (!side || side === 'none' || !Number.isFinite(value)) continue;
-        if (type === 'HCP' && side === 'draw') continue;
+        if (hcpType === 'HCP' && side === 'draw') continue;
         // La línea siempre es el hándicap del local.
         const line = side === 'away' ? -value : value;
         add(spec, side, line, s);
@@ -659,7 +662,7 @@ export function parseMarket(rawName, selections = [], ctx = {}) {
       // local ("Local -1", "Empate, Local -1", "Visita +1"). Si el mercado trae
       // varias líneas (Apuesta Total pone -1, -2, -3... juntas) cada selección
       // conserva la suya; solo con una línea se unifica.
-      if (type === 'HCP3' && new Set(out.map((o) => o.line)).size === 1) {
+      if (hcpType === 'HCP3' && new Set(out.map((o) => o.line)).size === 1) {
         const homeLine = out.find((o) => o.sel === 'home')?.line ?? out.find((o) => o.sel === 'draw')?.line;
         for (const o of out) o.line = homeLine;
       }
@@ -1243,9 +1246,11 @@ export function labelOf(market, sel, line, sport, names = {}) {
     case 'OU3':
       text = s === 'exact' ? `Exactamente ${line} ${what}${of}` : `${s === 'over' ? 'Más' : 'Menos'} de ${line} ${what}${of}`;
       break;
-    case 'HCP':
-      text = `${side(s)} ${fmt(s === 'home' ? line : -line)} (hándicap${spec.stat !== 'score' ? ` de ${what}` : ''})`;
+    case 'HCP': {
+      const asianKind = line != null && Math.abs((Number(line) % 1) + 1) % 1 !== 0.5 ? ' asiático' : '';
+      text = `${side(s)} ${fmt(s === 'home' ? line : -line)} (hándicap${asianKind}${spec.stat !== 'score' ? ` de ${what}` : ''})`;
       break;
+    }
     case 'HCP3':
       // Como lo escribe la casa: "Borac -2", "Empate, Mjallby +2" (hándicap 1x2).
       text = `${s === 'home' ? `${home} ${fmt(line)}` : s === 'away' ? `${away} ${fmt(-line)}` : `Empate, ${home} ${fmt(line)}`} (hándicap 1x2${spec.stat !== 'score' ? ` de ${what}` : ''})`;

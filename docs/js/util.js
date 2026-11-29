@@ -87,6 +87,9 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+// Liga de un partido: "Premier League|Inglaterra" (liga|país).
+export const leagueKey = (e) => (e?.league ? `${e.league}|${e.country || ''}` : 'sin liga|');
+
 // Generador pseudoaleatorio con semilla (resultados reproducibles).
 export function rng(seed = 1) {
   let a = seed >>> 0;

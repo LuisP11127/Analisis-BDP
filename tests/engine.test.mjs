@@ -107,13 +107,20 @@ test('del análisis al historial: picks, combinadas, filas de entrenamiento y re
   assert.ok(stored.picks.every((p) => p.status === 'pending' && p.match && p.odds > 1));
   for (const k of stored.combos) assert.ok(k.legs.every((l) => l.market && l.match));
   const rows = trainingRows(result);
-  // Solo las selecciones en la zona de los picks (40 % a 97 %).
-  assert.equal(rows.length, all.filter((c) => c.pBase >= 0.4 && c.pBase <= 0.97).length);
+  // Selecciones informativas sin censura extrema (25 % a 97 %).
+  assert.equal(rows.length, all.filter((c) => c.pBase >= 0.25 && c.pBase <= 0.97).length);
   assert.ok(rows.length > 0);
   assert.ok(rows.every((r) => r.y === null && r.x.length === FEATURES.length));
   const s = daySummary({ analyses: [stored] });
   assert.equal(s.n, stored.picks.length);
   assert.equal(s.pending, stored.picks.length);
+});
+
+test('amortiguación bayesiana de Cauchy evita sobreconfianza extrema frente a cuotas 50/50', async () => {
+  const { blend } = await import('../docs/js/analysis/engine.js');
+  // Si el modelo alucina 99 % pero el mercado paga ~50 %, no puede producir 90 %+.
+  const p = blend(0.99, 0.5, 0.85, 'points');
+  assert.ok(p > 0.5 && p < 0.65, `blend demasiado confiado: ${p}`);
 });
 
 // Mercados de Betano que no tienen modelo propio: se simulan con lo esperado

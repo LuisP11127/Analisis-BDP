@@ -11,7 +11,7 @@ import * as bets from './bets.js';
 import * as ext from './ext.js';
 import * as provider from './provider.js';
 import * as store from './storage.js';
-import { addDays, groupBy, limaDateOf, limaToday } from './util.js';
+import { addDays, groupBy, leagueKey, limaDateOf, limaToday } from './util.js';
 import { FEATURE_VERSION, FEATURES, upgradeFeatures } from './analysis/features.js';
 import { settle } from './analysis/markets.js';
 import { familyOf, parseMarketId } from './analysis/catalog.js';
@@ -22,6 +22,8 @@ import { boxesFor } from './analysis/players.js';
 import { Corrector, isResult } from './analysis/neural.js';
 import { LEVELS } from './analysis/picks.js';
 import { SELECTOR_METHODS, SEL_GENERAL, SEL_LADO, sideKey } from './selector.js';
+
+export { leagueKey };
 
 export const INDEX = 'data/historial/index.json';
 export const MODEL = 'data/modelo/red-neuronal.json';
@@ -94,13 +96,13 @@ export function compactAnalysis(result) {
   };
 }
 
-// Filas para la red: por partido, las selecciones con probabilidad en la zona
-// donde salen picks y combinadas (las de cuota muy alta no aportan), hasta 60.
+// Filas para la red: por partido, las selecciones entre 25 % y 97 % (incluye
+// tanto directos como sus lados contrarios para aprender también en inversas), hasta 60.
 const ROWS_PER_EVENT = 60;
 function rowCandidates(candidates) {
   const out = [];
   for (const list of groupBy(candidates, (c) => c.eventId).values()) {
-    const useful = list.filter((c) => c.pBase >= 0.4 && c.pBase <= 0.97);
+    const useful = list.filter((c) => c.pBase >= 0.25 && c.pBase <= 0.97);
     out.push(...(useful.length > ROWS_PER_EVENT ? useful.sort((a, b) => b.pBase - a.pBase).slice(0, ROWS_PER_EVENT) : useful));
   }
   return out;
@@ -218,8 +220,6 @@ export const marketType = (market) => familyOf(parseMarketId(market));
 // Resumen de un día: por método (methods) y la suma de los análisis. Las random
 // bets y el selector repiten picks de los otros análisis: no se suman dos veces, pero sus
 // pendientes cuentan para liquidarlas.
-// Liga de un partido: "Premier League|Inglaterra" (liga|país).
-export const leagueKey = (e) => (e?.league ? `${e.league}|${e.country || ''}` : 'sin liga|');
 
 export function daySummary(day) {
   const events = {};
@@ -650,12 +650,13 @@ export async function trainNetwork() {
     const file = await readRows(month, { fresh: true });
     for (const r of file?.rows || []) {
       if (!isResult(r.y)) continue;
+      if (r.market === 'OT' && r.sport === 'ice-hockey') continue; // QA38 histórico mal etiquetado como OT
       const x = upgradeFeatures(r.x, r.fv);
       if (x) rows.push({ ...r, x });
     }
   }
   const net = new Corrector({ inputs: FEATURES.length });
-  net.train(rows.map((r) => ({ x: r.x, pBase: r.pBase, y: r.y, start: r.start })));
+  net.train(rows.map((r) => ({ x: r.x, pBase: r.pBase, y: r.y, start: r.start, eventId: r.eventId })));
   await store.write(MODEL, net.toJSON(), `Red neuronal: reentrenada con ${net.meta.samples} resultados`);
   return net;
 }
