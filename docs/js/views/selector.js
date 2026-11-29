@@ -19,7 +19,7 @@ const whenOf = (ms) => (limaDateOf(ms) === limaToday() ? fmtTime(ms) : fmtDateTi
 const odds = (x) => (Number.isFinite(x) ? x.toFixed(2) : '–');
 const srcTag = (methods) =>
   h('span', { class: `src-tag${methods.length > 1 ? ' both' : ''}`, title: 'Análisis que dieron el pick' }, ['estadistico', 'red_neuronal'].filter((m) => methods.includes(m)).map((m) => SRC[m]).join(' + '));
-const invTag = () => h('span', { class: 'inv-tag', title: 'El mercado acierta 33% o menos en esta liga: se apuesta lo contrario' }, 'Elegir inversa');
+const invTag = () => h('span', { class: 'inv-tag', title: `El mercado acierta ${RULES.inverse}% o menos con significancia estadística en esta liga: se apuesta lo contrario` }, 'Elegir inversa');
 // "Est: Hándicap 27% de 15" o, por lado, "Est: Hándicap · Local 27% de 15".
 // Nombre corto del mercado: "Resultado" en vez de "Resultado (1X2, doble oportunidad, ganador)".
 const shortMarket = (k) => marketName(k).replace(/ \(.*\)$/, '');
@@ -107,7 +107,7 @@ function rulesFold(app, t) {
 
 function currentPanel(app, t) {
   const sel = app.state.selector;
-  const rules = `Desde el ${fmtDay(SPORT_FROM).split(', ').pop()}, con las cifras de "Por deporte" de cada análisis: mínimo ${RULES.minResolved} apuestas resueltas; ${RULES.direct}% o más se apuesta tal cual, ${RULES.inverse}% o menos se elige la inversa. Solo picks de los tres niveles, sin los de valor ni combinadas.`;
+  const rules = `Desde el ${fmtDay(SPORT_FROM).split(', ').pop()}, con las cifras de "Por deporte" de cada análisis: mínimo ${RULES.minResolved} apuestas resueltas fuera de la zona de azar (${RULES.direct}% o más y cota de Wilson ≥ 60% se apuesta tal cual; ${RULES.inverse}% o menos y cota ≤ 40% se elige la inversa). Solo picks de los tres niveles, sin combinadas.`;
   const head = [h('h2', {}, 'Selector'), h('p', { class: 'note' }, rules), rulesFold(app, t)];
   if (!sel)
     return h(

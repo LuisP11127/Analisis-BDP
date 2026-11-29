@@ -107,13 +107,20 @@ test('del análisis al historial: picks, combinadas, filas de entrenamiento y re
   assert.ok(stored.picks.every((p) => p.status === 'pending' && p.match && p.odds > 1));
   for (const k of stored.combos) assert.ok(k.legs.every((l) => l.market && l.match));
   const rows = trainingRows(result);
-  // Solo las selecciones en la zona de los picks (40 % a 97 %).
-  assert.equal(rows.length, all.filter((c) => c.pBase >= 0.4 && c.pBase <= 0.97).length);
+  // Selecciones informativas sin censura extrema (25 % a 97 %).
+  assert.equal(rows.length, all.filter((c) => c.pBase >= 0.25 && c.pBase <= 0.97).length);
   assert.ok(rows.length > 0);
   assert.ok(rows.every((r) => r.y === null && r.x.length === FEATURES.length));
   const s = daySummary({ analyses: [stored] });
   assert.equal(s.n, stored.picks.length);
   assert.equal(s.pending, stored.picks.length);
+});
+
+test('amortiguación bayesiana de Cauchy evita sobreconfianza extrema frente a cuotas 50/50', async () => {
+  const { blend } = await import('../docs/js/analysis/engine.js');
+  // Si el modelo alucina 99 % pero el mercado paga ~50 %, no puede producir 90 %+.
+  const p = blend(0.99, 0.5, 0.85, 'points');
+  assert.ok(p > 0.5 && p < 0.65, `blend demasiado confiado: ${p}`);
 });
 
 // Mercados de Betano que no tienen modelo propio: se simulan con lo esperado
@@ -174,4 +181,21 @@ test('el análisis se guarda en el día de la mayoría de sus partidos', async (
   // Uno del viernes a las 23:30 (Lima) y tres del sábado.
   assert.equal(analysisDate([at('2026-11-07T04:30:00Z'), at('2026-11-07T18:00:00Z'), at('2026-11-07T20:00:00Z'), at('2026-11-08T01:00:00Z')]), '2026-11-07');
   assert.equal(analysisDate([]), null);
+});
+
+test('blend: monótono, acotado y con peso propio para jugadores', async () => {
+  const { blend } = await import('../docs/js/analysis/engine.js');
+  for (const kind of ['points', 'goals', 'player']) {
+    let prev = 0;
+    for (const pm of [0.5, 0.6, 0.7, 0.8, 0.9, 0.97, 0.995]) {
+      const p = blend(pm, 0.5, 0.55, kind);
+      assert.ok(p >= prev - 1e-12, `${kind}: ${pm} -> ${p} < ${prev}`);
+      prev = p;
+    }
+    assert.ok(prev < 0.62, `${kind} acotado: ${prev}`);
+  }
+  // Los jugadores pesan más que el modelo de equipo.
+  assert.ok(blend(0.8, 0.5, 0.5, 'player') > blend(0.8, 0.5, 0.5, 'points') + 0.03);
+  // Con el mercado aproximado (grupo incompleto) también se acota.
+  assert.ok(blend(0.95, 0.546, 0.55, 'goals', { loose: true }) < 0.64); // antes, sin acotar: 0.674
 });

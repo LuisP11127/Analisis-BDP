@@ -153,15 +153,28 @@ export function goalsModel(ev, d, cfg, ctx = {}) {
 
 // ---- Puntos: normal ----
 
+// En básquet un equipo puede arrastrar amistosos o Summer League de menor
+// duración (p. ej. 40 min vs 48 min en NBA): si hay suficientes partidos, se
+// descartan totales extremos muy alejados de la mediana del cruce.
+function cleanPointsMatches(matches = [], refTotal = null) {
+  if (!refTotal || matches.length < 5) return matches;
+  const filtered = matches.filter((m) => m.gf == null || m.ga == null || Math.abs(m.gf + m.ga - refTotal) <= refTotal * 0.28);
+  return filtered.length >= 4 ? filtered : matches;
+}
+
 export function pointsModel(ev, d, cfg, ctx = {}) {
-  const fh = venueForm(d.lastHome || [], true);
-  const fa = venueForm(d.lastAway || [], false);
+  const refLine = (ctx.lines?.OU || []).find((l) => Number.isFinite(l) && l > 80) || null;
+  const rawH = cleanPointsMatches(d.lastHome || [], refLine);
+  const rawA = cleanPointsMatches(d.lastAway || [], refLine);
+  const fh = venueForm(rawH, true);
+  const fa = venueForm(rawA, false);
   if (!fh || !fa) return null;
   const n = Math.min(fh.n, fa.n);
   const total = (fh.gf + fa.ga) / 2 + (fa.gf + fh.ga) / 2;
-  const margin = (((fh.gf - fh.ga) - (fa.gf - fa.ga)) / 2) * (n / (n + 2)) + (cfg.neutral ? 0 : cfg.ha || 0);
-  const sdM = cfg.sdMarginAbs || Math.max(4, (cfg.sdMargin || 0.055) * total);
-  const sdT = cfg.sdTotalAbs || Math.max(5, (cfg.sdTotal || 0.08) * total);
+  const margin = (((fh.gf - fh.ga) - (fa.gf - fa.ga)) / 2) * (n / (n + 3)) + (cfg.neutral ? 0 : cfg.ha || 0);
+  // La dispersión en puntos crece con √total (en básquet universitario de 145 pts es ~11.2, no 8.0).
+  const sdM = cfg.sdMarginAbs || Math.max(9.5, 12.5 * Math.sqrt(Math.max(total, 100) / 220));
+  const sdT = cfg.sdTotalAbs || Math.max(11, 16.5 * Math.sqrt(Math.max(total, 100) / 220));
   const pHome = normCdf(margin / sdM);
   const c = [
     ['ML', 'home', null, pHome],

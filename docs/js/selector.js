@@ -8,17 +8,17 @@
 //   lado:    lado de ese mercado (Más / Menos, Local / Visitante...)
 import { familyOf, parseMarketId } from './analysis/catalog.js';
 import { candidateKey, selectionLabel } from './analysis/markets.js';
-import { leagueKey } from './history.js';
+import { isPushMarket } from './analysis/picks.js';
+import { leagueKey } from './util.js';
 
 export const SEL_GENERAL = 'selector';
 export const SEL_LADO = 'selector_lado';
 export const SELECTOR_METHODS = [SEL_GENERAL, SEL_LADO];
 export const SOURCE_METHODS = ['estadistico', 'red_neuronal'];
 
-// Reglas: mínimo de apuestas resueltas y porcentajes (redondeados como se ven en la tabla).
-export const RULES = { minResolved: 10, direct: 67, inverse: 33 };
-// Los picks con más de este valor esperado llevan la etiqueta "de valor" y no entran.
-export const VALUE_EV = 0.01;
+// Reglas: mínimo de apuestas resueltas y extremos fuera de la zona de azar (40%–60%)
+// usando cota de confianza de Wilson para evitar rachas pequeñas de moneda al aire.
+export const RULES = { minResolved: 10, direct: 70, inverse: 30, minLower: 0.6, maxUpper: 0.4, wilsonZ: 1.0 };
 
 // ---- Lados ----
 
@@ -50,20 +50,24 @@ export function sideKey(sel) {
   return Object.hasOwn(SIDE_NAME, s) && s !== 'otro' ? s : 'otro';
 }
 
-// La apuesta contraria: más ↔ menos, sí ↔ no, local ↔ visitante, par ↔ impar.
-// En doble oportunidad, el resultado que queda fuera (1X → gana el visitante);
-// del empate, "12". Misma línea: en el hándicap la línea es siempre la del local.
-const SWAP = { over: 'under', under: 'over', yes: 'no', no: 'yes', home: 'away', away: 'home', odd: 'even', even: 'odd' };
+// La apuesta contraria exacta:
+// - Mercados binarios (OU, HCP, ML, BTTS, OE, OT, PL): más ↔ menos, local ↔ visitante, sí ↔ no, par ↔ impar.
+// - En 1X2 (3 vías), el complemento matemático es Doble Oportunidad (home → X2, away → 1X, draw → 12).
+// - En doble oportunidad, el resultado que queda fuera (1X → away, X2 → home, 12 → draw).
+// - En 3 vías con línea (HCP3, OU3) no existe mercado binario complementario → null.
+const SWAP_2WAY = { over: 'under', under: 'over', yes: 'no', no: 'yes', home: 'away', away: 'home', odd: 'even', even: 'odd' };
 const DC_OUT = { '1X': 'away', X2: 'home', 12: 'draw' };
+const OUT_1X2 = { home: 'X2', away: '1X', draw: '12' };
 const withType = (market, t) => String(market).replace(/^[A-Z0-9]+/, t);
 
 export function inverseOf(market, sel, line) {
   const spec = parseMarketId(market);
   if (!spec) return null;
   const s = String(sel);
-  if (SWAP[s]) return { market, sel: SWAP[s], line };
+  if (spec.t === 'HCP3' || spec.t === 'OU3') return null;
+  if (spec.t === '1X2') return OUT_1X2[s] ? { market: withType(market, 'DC'), sel: OUT_1X2[s], line: null } : null;
   if (spec.t === 'DC' && DC_OUT[s]) return { market: withType(market, '1X2'), sel: DC_OUT[s], line: null };
-  if (s === 'draw' && spec.t === '1X2') return { market: withType(market, 'DC'), sel: '12', line: null };
+  if (SWAP_2WAY[s]) return { market, sel: SWAP_2WAY[s], line };
   return null;
 }
 
@@ -71,12 +75,25 @@ export function inverseOf(market, sel, line) {
 
 const pct = (st) => (st && st.won + st.lost ? Math.round((st.won / (st.won + st.lost)) * 100) : null);
 
+export function wilsonBounds(won, n, z = RULES.wilsonZ) {
+  if (!n) return [0, 1];
+  const p = won / n;
+  const z2 = z * z;
+  const denom = 1 + z2 / n;
+  const center = p + z2 / (2 * n);
+  const spread = z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n));
+  return [(center - spread) / denom, (center + spread) / denom];
+}
+
 // 'directa' | 'inversa' | null con las cifras de un mercado (o lado).
+// Exige tanto el porcentaje extremo como que el intervalo de Wilson salga de la zona de azar (40%–60%).
 export function ruleFor(st) {
-  if (!st || st.won + st.lost < RULES.minResolved) return null;
+  const n = st ? st.won + st.lost : 0;
+  if (n < RULES.minResolved) return null;
   const p = pct(st);
-  if (p >= RULES.direct) return 'directa';
-  if (p <= RULES.inverse) return 'inversa';
+  const [lo, hi] = wilsonBounds(st.won, n);
+  if (p >= RULES.direct && lo >= RULES.minLower) return 'directa';
+  if (p <= RULES.inverse && hi <= RULES.maxUpper) return 'inversa';
   return null;
 }
 
@@ -104,9 +121,9 @@ export function qualifying(methodTotals) {
 
 // ---- Selector de un análisis ----
 
-// Picks que pueden entrar: los de los tres niveles, sin los de valor (las
-// combinadas no se miran).
-export const eligible = (p) => !(p.ev > VALUE_EV);
+// Picks que pueden entrar: todos los picks válidos por nivel sin excluir los de valor positivo
+// y evitando líneas con posible apuesta nula.
+export const eligible = (p, settings) => Boolean(p) && (!settings?.excludePushMarkets || !isPushMarket(p));
 
 const names = (ev) => ({ home: { name: ev?.home || 'Local' }, away: { name: ev?.away || 'Visitante' }, sport: ev?.sport });
 
@@ -127,10 +144,18 @@ function betOf(p, rule, result) {
   };
 }
 
+// Retorno esperado mínimo con la frecuencia histórica suavizada (Laplace) cuando hay cuota conocida.
+function viableReturn(st, rule, odds) {
+  if (!Number.isFinite(odds)) return true;
+  const n = st.won + st.lost;
+  const pPost = ((rule === 'inversa' ? st.lost : st.won) + 1) / (n + 2);
+  return pPost * odds >= 0.92;
+}
+
 // results: { estadistico, red_neuronal } (los del análisis recién hecho).
 // methodTotals: totales de "Por deporte" por método. Devuelve las dos secciones;
 // si los dos métodos dan la misma apuesta, sale una vez con los dos.
-export function buildSelector(results, methodTotals) {
+export function buildSelector(results, methodTotals, settings) {
   const out = { [SEL_GENERAL]: new Map(), [SEL_LADO]: new Map() };
   let base = null;
   const used = [];
@@ -141,7 +166,7 @@ export function buildSelector(results, methodTotals) {
     used.push(method);
     const m = methodTotals?.[method];
     for (const p of result.picks || []) {
-      if (!eligible(p)) continue;
+      if (!eligible(p, settings)) continue;
       const ev = result.events?.[p.eventId];
       const sport = p.sport || 'otro';
       const league = leagueKey(ev);
@@ -155,7 +180,8 @@ export function buildSelector(results, methodTotals) {
         const rule = ruleFor(st);
         if (!rule) continue;
         const bet = betOf(p, rule, result);
-        if (!bet) continue;
+        if (!bet || (settings?.excludePushMarkets && isPushMarket({ ...bet, sport }))) continue;
+        if (!viableReturn(st, rule, bet.odds)) continue;
         const id = `${p.eventId}|${bet.key}`;
         const prev = out[section].get(id);
         const why = { method, hit: pct(st), n: st.won + st.lost };

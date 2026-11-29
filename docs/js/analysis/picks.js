@@ -1,5 +1,7 @@
 // Niveles de confianza y combinadas.
 import { groupBy } from '../util.js';
+import { parseMarketId } from './catalog.js';
+import { isHalfLine } from './markets.js';
 
 export const LEVELS = [
   { id: 'alta', name: 'Alta' },
@@ -30,16 +32,33 @@ export function marketGroupOf(family) {
 }
 const allowedGroup = (c, s) => !s.marketGroups || s.marketGroups.includes(marketGroupOf(c.family));
 
+const DRAW_REG_SPORTS = new Set(['football', 'futsal', 'handball', 'rugby', 'waterpolo']);
+
+// ¿El mercado puede terminar nulo o medio ganado/perdido (líneas enteras o .25/.75, o DNB en fútbol)?
+export function isPushMarket(c) {
+  const m = c.market || (c.key ? String(c.key).split('|')[0] : '');
+  const spec = parseMarketId(m);
+  if (!spec) return false;
+  const line = c.line !== undefined ? c.line : c.key ? (c.key.split('|')[2] === '' ? null : Number(c.key.split('|')[2])) : null;
+  if ((spec.t === 'OU' || spec.t === 'HCP' || spec.t === 'PL') && line != null && Number.isFinite(Number(line)) && !isHalfLine(Number(line))) return true;
+  if (spec.t === 'ML' && c.sport && DRAW_REG_SPORTS.has(c.sport)) return true;
+  return false;
+}
+
 export const DEFAULT_SETTINGS = {
   alta: 0.8, // probabilidad mínima para "alta"
   moderadaAlta: 0.7,
   moderada: 0.6,
-  minOdds: 1.15, // no se recomiendan cuotas más bajas (ganancia casi nula)
+  useOddsBand: true, // acotar los picks al rango óptimo de cuotas (opcional en Ajustes)
+  minOdds: 1.35, // cuota mínima de cada pick (1.15 si se desactiva el rango)
+  maxOdds: 1.75, // cuota máxima cuando el rango opcional está activo
+  excludePushMarkets: true, // excluir líneas con posible nula o media apuesta (2.0, 2.25, DNB...)
   comboTargets: [5, 10], // cuota mínima de cada combinada
   comboMinProb: 0.7, // probabilidad mínima de cada selección de una combinada
   comboMaxLegs: 8,
   marketGroups: MARKET_GROUPS.map((g) => g.id), // mercados que pueden salir en picks y combinadas
   marketGroupsVersion: 2, // 2: grupo "jugadores" (se activa solo en los ajustes guardados antes)
+  oddsBandVersion: 1, // 1: activa la banda 1.35–1.75 y sin nulas en ajustes previos
   betanoAllMarkets: true, // abrir la página de cada partido en Betano (todos los mercados; más lento)
 };
 
@@ -54,20 +73,63 @@ export function levelOf(p, s = DEFAULT_SETTINGS) {
 
 const levelRank = (id) => LEVELS.findIndex((l) => l.id === id);
 
-// Por cada partido y nivel, la selección con mejor valor esperado
-// (probabilidad × cuota) entre las que caen en ese nivel. Los mercados de
-// jugador van aparte: un partido puede dar un pick del partido y otro de jugador.
+// Cuotas permitidas para un pick según si el rango opcional está activo o no.
+export function inOddsRange(price, s = DEFAULT_SETTINGS) {
+  if (s.useOddsBand === false) return price >= 1.15;
+  const min = s.minOdds ?? DEFAULT_SETTINGS.minOdds;
+  const max = Number.isFinite(s.maxOdds) && s.maxOdds > 1 ? s.maxOdds : Infinity;
+  return price >= min && price <= max;
+}
+
+// Probabilidad del mercado para los filtros: la exacta (grupo completo de la
+// casa, sin margen) o, si no hay, la aproximada (grupo incompleto: marcador
+// exacto, combinados, líneas de un solo lado).
+const marketProb = (c) => c.pMarket ?? c.pMarketLoose ?? null;
+
+// Probabilidad conservadora (descuenta la discrepancia modelo-mercado) para
+// evitar la "maldición del optimizador". Con el rango de cuotas activo,
+// además se excluye la zona de moneda al aire (mercado por debajo de ~55 %);
+// sin el rango se aceptan cuotas altas (mercado bajo), solo con el descuento.
+// null: la selección no puede ser pick.
+export function conservativeProb(c, s = DEFAULT_SETTINGS) {
+  const pm = marketProb(c);
+  if (pm == null) return c.p;
+  if (s.useOddsBand !== false) {
+    const statBacked = (c.family === 'cards' || c.family === 'corners' || c.family === 'jugador') && (c.quality ?? 0) >= 0.35;
+    if (pm < (statBacked ? 0.52 : 0.55)) return null;
+  }
+  return c.p - 0.25 * Math.abs(c.p - pm);
+}
+
+// Por cada partido y nivel, elige la mejor selección calibrada (evitando
+// sobreestimaciones frente al mercado y líneas nulas si así se configuró).
+// Los mercados de jugador van aparte: un partido puede dar un pick del partido y otro de jugador.
+// El pick guarda la probabilidad con la que se decidió su nivel (p) y la del
+// análisis sin descontar (pRaw).
 export function selectPicks(candidates, s = DEFAULT_SETTINGS) {
   const picks = [];
-  for (const list of groupBy(
-    candidates.filter((c) => c.best && c.best.price >= s.minOdds && allowedGroup(c, s)),
-    (c) => `${c.eventId}|${c.family === 'jugador' ? 'jugador' : 'partido'}`,
-  ).values()) {
+  const valid = [];
+  for (const c of candidates) {
+    if (!c.best || !allowedGroup(c, s)) continue;
+    if (!inOddsRange(c.best.price, s)) continue;
+    if (s.excludePushMarkets && isPushMarket(c)) continue;
+    const pCons = conservativeProb(c, s);
+    if (pCons == null) continue;
+    const known = marketProb(c) != null;
+    // Evita cuotas con margen abusivo cuando conocemos la probabilidad de mercado.
+    if (known && pCons * c.best.price < 0.94) continue;
+    const pLevel = known ? Math.min(c.p, pCons + 0.02) : c.p;
+    const lvl = levelOf(pLevel, s);
+    if (lvl) valid.push({ c, pCons, pLevel, lvl, known });
+  }
+  for (const list of groupBy(valid, ({ c }) => `${c.eventId}|${c.family === 'jugador' ? 'jugador' : 'partido'}`).values()) {
     for (const level of LEVELS) {
-      const inLevel = list.filter((c) => levelOf(c.p, s) === level.id);
+      const inLevel = list.filter(({ lvl }) => lvl === level.id);
       if (!inLevel.length) continue;
-      const best = inLevel.reduce((a, b) => (b.p * b.best.price > a.p * a.best.price ? b : a));
-      picks.push({ ...best, level: level.id });
+      const score = ({ c, pCons, known }) => (known ? pCons * c.best.price - 1 + 0.25 * (pCons - 0.6) : c.p * c.best.price);
+      const { c: best, pLevel } = inLevel.reduce((a, b) => (score(b) > score(a) ? b : a));
+      const p = Math.round(pLevel * 10000) / 10000;
+      picks.push({ ...best, pRaw: best.p, p, ev: p * best.best.price - 1, level: level.id });
     }
   }
   return picks.sort((a, b) => levelRank(a.level) - levelRank(b.level) || b.p - a.p);
@@ -131,9 +193,10 @@ export function bestCombo(options, target, maxLegs = 8) {
 export function buildCombos(candidates, s = DEFAULT_SETTINGS, sources = ['apuestatotal', 'betano']) {
   const combos = [];
   const seen = new Set();
+  const minLegOdds = Math.min(s.minOdds ?? 1.15, 1.18);
   for (const source of sources) {
     const options = candidates
-      .filter((c) => c.p >= s.comboMinProb && c.prices?.[source] >= s.minOdds && allowedGroup(c, s))
+      .filter((c) => c.p >= s.comboMinProb && c.prices?.[source] >= minLegOdds && allowedGroup(c, s) && (!s.excludePushMarkets || !isPushMarket(c)) && (marketProb(c) == null || marketProb(c) >= 0.55))
       .map((c) => ({ key: c.key, eventId: c.eventId, p: c.p, price: c.prices[source] }));
     for (const target of s.comboTargets) {
       const used = new Set();

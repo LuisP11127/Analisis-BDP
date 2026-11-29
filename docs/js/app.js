@@ -14,11 +14,18 @@ import { RANDOM_MAX, SPORT_FROM, randomText, renderHistorial } from './views/his
 import { renderSelector, selectorText } from './views/selector.js';
 import { buildSelector, selectorAnalyses } from './selector.js';
 
-// Ajustes guardados antes de que existiera un grupo de mercados: el grupo nuevo se activa.
+// Ajustes guardados antes de que existiera un grupo de mercados o el rango de cuotas: se migran una sola vez.
 function upgradeSettings(saved) {
   const s = { ...DEFAULT_SETTINGS, ...saved };
   if (saved.marketGroups && (saved.marketGroupsVersion || 1) < 2 && !s.marketGroups.includes('jugadores')) s.marketGroups = [...s.marketGroups, 'jugadores'];
+  if ((saved.oddsBandVersion || 0) < 1) {
+    s.useOddsBand = DEFAULT_SETTINGS.useOddsBand;
+    s.minOdds = DEFAULT_SETTINGS.minOdds;
+    s.maxOdds = DEFAULT_SETTINGS.maxOdds;
+    s.excludePushMarkets = DEFAULT_SETTINGS.excludePushMarkets;
+  }
   s.marketGroupsVersion = DEFAULT_SETTINGS.marketGroupsVersion;
+  s.oddsBandVersion = DEFAULT_SETTINGS.oddsBandVersion;
   return s;
 }
 
@@ -347,7 +354,7 @@ async function makeSelector(results) {
   try {
     app.state.index ||= await history.loadIndex();
     const days = Object.fromEntries(Object.entries(app.state.index.days || {}).filter(([d]) => d >= SPORT_FROM));
-    const sel = buildSelector(results, history.totals({ days }).methods);
+    const sel = buildSelector(results, history.totals({ days }).methods, app.state.settings);
     return sel && { ...sel, saved: false };
   } catch (e) {
     toast(`No se pudo armar el selector: ${e.message}`, 6000);
@@ -565,13 +572,24 @@ app.uploadLocal = async () => {
 
 // ---- Ajustes ----
 
+function syncOddsBandInputs() {
+  const f = $('#settings-form');
+  const off = !f.useOddsBand.checked;
+  f.minOdds.disabled = off;
+  f.maxOdds.disabled = off;
+}
+
 function openSettings() {
   const s = app.state.settings;
   const f = $('#settings-form');
   f.alta.value = Math.round(s.alta * 100);
   f.moderadaAlta.value = Math.round(s.moderadaAlta * 100);
   f.moderada.value = Math.round(s.moderada * 100);
-  f.minOdds.value = s.minOdds;
+  f.useOddsBand.checked = s.useOddsBand !== false;
+  f.minOdds.value = s.minOdds ?? DEFAULT_SETTINGS.minOdds;
+  f.maxOdds.value = s.maxOdds ?? DEFAULT_SETTINGS.maxOdds;
+  f.excludePushMarkets.checked = s.excludePushMarkets !== false;
+  syncOddsBandInputs();
   f.comboTargets.value = s.comboTargets.join(', ');
   f.comboMinProb.value = Math.round(s.comboMinProb * 100);
   f.comboMaxLegs.value = s.comboMaxLegs;
@@ -640,12 +658,16 @@ function closeSettings(action) {
       alta: Number(f.alta.value) / 100,
       moderadaAlta: Number(f.moderadaAlta.value) / 100,
       moderada: Number(f.moderada.value) / 100,
-      minOdds: Number(f.minOdds.value),
+      useOddsBand: f.useOddsBand.checked,
+      minOdds: Number(f.minOdds.value) || DEFAULT_SETTINGS.minOdds,
+      maxOdds: Number(f.maxOdds.value) || DEFAULT_SETTINGS.maxOdds,
+      excludePushMarkets: f.excludePushMarkets.checked,
       comboTargets: targets.length ? targets : DEFAULT_SETTINGS.comboTargets,
       comboMinProb: Number(f.comboMinProb.value) / 100,
       comboMaxLegs: Math.round(Number(f.comboMaxLegs.value)),
       marketGroups: [...f.querySelectorAll('input[name=marketGroup]:checked')].map((x) => x.value),
       marketGroupsVersion: DEFAULT_SETTINGS.marketGroupsVersion,
+      oddsBandVersion: DEFAULT_SETTINGS.oddsBandVersion,
       betanoAllMarkets: f.betanoAllMarkets.checked,
     };
     if (!next.marketGroups.length) {
@@ -654,6 +676,10 @@ function closeSettings(action) {
     }
     if (!(next.alta > next.moderadaAlta && next.moderadaAlta > next.moderada)) {
       toast('Los niveles deben ir de mayor a menor: alta > moderada-alta > moderada', 6000);
+      return;
+    }
+    if (next.useOddsBand && !(next.minOdds > 1 && next.maxOdds > next.minOdds)) {
+      toast('En el rango de cuotas, la cuota máxima debe ser mayor que la mínima', 6000);
       return;
     }
     app.state.settings = next;
@@ -676,6 +702,7 @@ async function init() {
   $('#run-nn').addEventListener('click', () => runAnalysis(['red_neuronal']));
   $('#run-both').addEventListener('click', () => runAnalysis(['estadistico', 'red_neuronal']));
   $('#open-settings').addEventListener('click', openSettings);
+  $('#settings-form').useOddsBand.addEventListener('change', syncOddsBandInputs);
   $('#settings').addEventListener('close', () => closeSettings($('#settings').returnValue));
 
   $('#gh-save').addEventListener('click', saveToken);

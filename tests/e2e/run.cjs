@@ -50,13 +50,23 @@ async function fixtures() {
   const strong = last([[3, 0], [2, 1], [2, 0], [1, 1], [3, 1], [2, 0], [1, 0], [2, 2], [4, 1], [2, 1]]);
   const weak = last([[0, 2], [1, 1], [0, 1], [1, 3], [0, 0], [1, 2], [0, 2], [2, 2], [0, 1], [1, 2]]);
   const o = (market, sel, line, price) => ({ source: 'apuestatotal', market, sel, line, price });
-  const book = (h, d, a) => [o('1X2', 'home', null, h), o('1X2', 'draw', null, d), o('1X2', 'away', null, a), o('DC', '1X', null, 1.08), o('OU', 'over', 2.5, 1.8), o('OU', 'under', 2.5, 1.95), o('OU', 'over', 1.5, 1.25), o('OU', 'under', 1.5, 3.6)];
+  const book = (h, d, a, x2, ou25 = 1.8) => [
+    o('1X2', 'home', null, h),
+    o('1X2', 'draw', null, d),
+    o('1X2', 'away', null, a),
+    o('DC', '1X', null, 1.12),
+    o('DC', 'X2', null, x2),
+    o('OU', 'over', 2.5, ou25),
+    o('OU', 'under', 2.5, 2.05),
+    o('OU', 'over', 1.5, 1.25),
+    o('OU', 'under', 1.5, 3.6),
+  ];
   const football = compactDay({
     date: DAY,
     sport: 'football',
     generated: new Date(Date.now() - 35 * 60000).toISOString(),
     events,
-    offers: { 'fs:e1': book(1.22, 5.6, 11), 'fs:e2': book(1.3, 5.0, 8.5), 'fs:e4': book(1.26, 5.4, 9.5) },
+    offers: { 'fs:e1': book(1.42, 4.4, 7.2, 2.75), 'fs:e2': book(1.28, 5.0, 8.5, 3.2, 1.65), 'fs:e4': book(1.45, 4.3, 6.8, 2.65) },
     details: Object.fromEntries(['e1', 'e2', 'e4'].map((id) => [`fs:${id}`, { lastHome: strong, lastAway: weak, h2h: { homeWins: 4, draws: 1, awayWins: 1 } }])),
   });
   const generated = football.generated;
@@ -190,8 +200,17 @@ async function withoutExtension(browser, errors) {
     sha: 'pasado',
   });
 
-  // Token de GitHub en Ajustes
+  // Token de GitHub y controles opcionales de rango de cuotas (1.35 a 1.75) en Ajustes
   await page.click('#open-settings');
+  const bandUi = await page.evaluate(() => {
+    const f = document.querySelector('#settings-form');
+    const init = { on: f.useOddsBand.checked, min: f.minOdds.value, max: f.maxOdds.value, noPush: f.excludePushMarkets.checked, dis: f.maxOdds.disabled };
+    f.useOddsBand.click();
+    const afterOff = f.minOdds.disabled && f.maxOdds.disabled;
+    f.useOddsBand.click();
+    return { ...init, afterOff, backOn: !f.maxOdds.disabled };
+  });
+  check('ajustes: rango opcional 1.35–1.75 y exclusión de nulas activos por defecto y desactivables', bandUi.on && bandUi.min === '1.35' && bandUi.max === '1.75' && bandUi.noPush && !bandUi.dis && bandUi.afterOff && bandUi.backOn, JSON.stringify(bandUi));
   await page.fill('input[name="ghToken"]', 'github_pat_prueba');
   await page.click('#gh-save');
   await page.waitForFunction(() => document.querySelector('#gh-status').textContent.includes('Conectado'), null, { timeout: 10000 });
@@ -225,8 +244,8 @@ async function withoutExtension(browser, errors) {
   const secs = await page.$$eval('#tab-selector .sel-sections .panel', (els) => els.map((e) => ({ title: e.querySelector('h3').textContent, items: [...e.querySelectorAll('.sel-item')].map((li) => li.textContent) })));
   const [gen, lado] = secs;
   check(
-    'selector general: directa en la Premier e inversas en la Liga 1',
-    gen.items.length === 2 && gen.items.filter((t) => t.includes('Elegir inversa')).length === 1 && gen.items.some((t) => /Arsenal vs Chelsea/.test(t) && t.includes('Est + Red Neu') && !t.includes('Elegir inversa')) && gen.items.some((t) => /Gana Alianza Lima.*→ Gana Sporting Cristal/.test(t)),
+    'selector general: directa en la Premier e inversa exacta (DC X2) en la Liga 1',
+    gen.items.length === 2 && gen.items.filter((t) => t.includes('Elegir inversa')).length === 1 && gen.items.some((t) => /Arsenal vs Chelsea/.test(t) && t.includes('Est + Red Neu') && !t.includes('Elegir inversa')) && gen.items.some((t) => /Gana Alianza Lima.*→ Empate o Sporting Cristal/.test(t)),
     gen.items.join(' | '),
   );
   check(
@@ -237,7 +256,7 @@ async function withoutExtension(browser, errors) {
   const selSaved = JSON.parse(repo.get(`docs/data/historial/${DAY}.json`).text).analyses.filter((a) => a.method.startsWith('selector'));
   check(
     'el selector se guarda con el análisis, cada sección aparte',
-    selSaved.map((a) => a.method).sort().join() === 'selector,selector_lado' && selSaved.find((a) => a.method === 'selector').picks.filter((p) => p.inverse).every((p) => p.sel === 'away' && p.orig.sel === 'home'),
+    selSaved.map((a) => a.method).sort().join() === 'selector,selector_lado' && selSaved.find((a) => a.method === 'selector').picks.filter((p) => p.inverse).every((p) => p.market === 'DC' && p.sel === 'X2' && p.orig.sel === 'home'),
     selSaved.map((a) => `${a.method}:${a.picks.length}`).join(', '),
   );
   check('sin desplazamiento horizontal (selector, celular)', !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)));
@@ -497,7 +516,7 @@ async function withoutExtension(browser, errors) {
     const table = await page.textContent('.panel table');
     check('calcula aciertos y ganancia por nivel', /%/.test(table), table.replace(/\s+/g, ' ').slice(0, 160));
     const netPanel = await page.textContent('.panel:has(h3:text-is("Entrenamiento de la red neuronal"))');
-    check('la red neuronal registra los resultados para aprender', /Faltan resultados: [1-9]\d* de 200/.test(netPanel), netPanel.replace(/\s+/g, ' ').slice(0, 200));
+    check('la red neuronal registra los resultados para aprender', /Faltan resultados con la fórmula nueva del análisis estadístico: [1-9]\d* de 3000/.test(netPanel), netPanel.replace(/\s+/g, ' ').slice(0, 200));
     await page.screenshot({ path: path.join(OUT, '3-historial.png'), fullPage: true });
 
     // 5) Análisis con red neuronal (tras analizar, los partidos quedan desmarcados)
@@ -508,7 +527,7 @@ async function withoutExtension(browser, errors) {
     await page.click('#run-nn');
     await page.waitForSelector('#tab-analisis .summary h2:has-text("red neuronal")', { timeout: 60000 });
     const nnBanner = await page.textContent('#tab-analisis .summary .banner');
-    check('el análisis con red neuronal explica su estado', /[1-9]\d* de 200/.test(nnBanner), nnBanner.slice(0, 160));
+    check('el análisis con red neuronal explica su estado', /[1-9]\d* de 3000/.test(nnBanner), nnBanner.slice(0, 160));
     const nnSummary = await page.textContent('#tab-analisis .summary');
     check('la red neuronal usa noticias de Flashscore, ESPN y FotMob', /Noticias · \d+ noticias/.test(nnSummary), nnSummary.match(/Noticias[^A-Z]*/)?.[0]);
     const compare = await page.textContent('#tab-analisis .compare');

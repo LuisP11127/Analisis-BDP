@@ -94,7 +94,42 @@ function addStat(stats, name, side, scope, v) {
   p[side] += v;
 }
 
+// Guion tras el descanso (fútbol): factores del 2.º tiempo según la ventaja al
+// descanso (lead = goles propios − del rival).
+const GOAL_PACE = (lead) => (lead >= 2 ? 0.88 : lead === -1 ? 1.06 : 1);
+const PUSH_STATS = (lead) => (lead <= -1 ? 1.14 : lead >= 2 ? 0.88 : 1); // córners y tiros
+const CARD_PACE = (htDiff) => (Math.abs(htDiff) <= 1 ? 1.06 : 0.9); // tarjetas y faltas
+
+// Promedio de cada factor sobre los marcadores posibles al descanso (Poisson):
+// se divide por él para que el guion cambie el reparto entre partidos pero no
+// el total esperado, que ya viene calibrado con las líneas de la casa.
+function scriptNorms(P) {
+  if (P._scriptNorms) return P._scriptNorms;
+  const pmf = (lam) => {
+    const out = [Math.exp(-lam)];
+    for (let k = 1; k <= 15; k++) out.push((out[k - 1] * lam) / k);
+    return out;
+  };
+  const ph = pmf(P.lh * P.h1);
+  const pa = pmf(P.la * P.h1);
+  const acc = { w: 0, goal: [0, 0], push: [0, 0], card: 0 };
+  for (let i = 0; i < ph.length; i++)
+    for (let j = 0; j < pa.length; j++) {
+      const w = ph[i] * pa[j];
+      const d = i - j;
+      acc.w += w;
+      acc.goal[0] += w * GOAL_PACE(d);
+      acc.goal[1] += w * GOAL_PACE(-d);
+      acc.push[0] += w * PUSH_STATS(d);
+      acc.push[1] += w * PUSH_STATS(-d);
+      acc.card += w * CARD_PACE(d);
+    }
+  P._scriptNorms = { goal: acc.goal.map((x) => x / acc.w), push: acc.push.map((x) => x / acc.w), card: acc.card / acc.w };
+  return P._scriptNorms;
+}
+
 function football(P, r) {
+  const norms = scriptNorms(P);
   const per = [
     [0, 0],
     [0, 0],
@@ -105,24 +140,41 @@ function football(P, r) {
     ['home', P.lh, 0],
     ['away', P.la, 1],
   ];
+  // 1.er tiempo: goles.
   for (const [team, lam, side] of teams) {
-    for (let half = 0; half < 2; half++) {
-      const g = poisson(lam * (half ? 1 - P.h1 : P.h1), r);
-      for (let i = 0; i < g; i++) {
-        const u = r();
-        const k = u < P.pPen ? 'pengoal' : u < P.pPen + P.pOg ? 'og' : 'goal';
-        events.push({ k, team, min: half * 45 + minuteFraction(r) * 45, per: half });
-        per[half][side]++;
-      }
+    const g = poisson(lam * P.h1, r);
+    for (let i = 0; i < g; i++) {
+      const u = r();
+      const k = u < P.pPen ? 'pengoal' : u < P.pPen + P.pOg ? 'og' : 'goal';
+      events.push({ k, team, min: minuteFraction(r) * 45, per: 0 });
+      per[0][side]++;
+    }
+  }
+  // Guion tras el descanso: quien va ganando por 2+ conserva ventaja y arriesga menos;
+  // quien cae por 1–2 empuja más (más córners/tiros) y los partidos cerrados tienen más tarjetas.
+  const htDiff = per[0][0] - per[0][1];
+  for (const [team, lam, side] of teams) {
+    const lead = side === 0 ? htDiff : -htDiff;
+    const goalPace = GOAL_PACE(lead) / norms.goal[side];
+    const g = poisson(lam * (1 - P.h1) * goalPace, r);
+    for (let i = 0; i < g; i++) {
+      const u = r();
+      const k = u < P.pPen ? 'pengoal' : u < P.pPen + P.pOg ? 'og' : 'goal';
+      events.push({ k, team, min: 45 + minuteFraction(r) * 45, per: 1 });
+      per[1][side]++;
     }
     // Penales fallados (los convertidos están entre los goles).
     const missed = poisson(P.penMiss, r);
     for (let i = 0; i < missed; i++) events.push({ k: 'pen', team, min: r() * 90 });
-    // Estadísticas por mitad.
+    // Estadísticas por mitad, acopladas al marcador al descanso en el 2.º tiempo.
     for (const [name, def] of Object.entries(P.stats)) {
       const mean = side === 0 ? def.h : def.a;
       for (let half = 0; half < 2; half++) {
-        const m = mean * (half ? 1 - def.h1 : def.h1);
+        let m = mean * (half ? 1 - def.h1 : def.h1);
+        if (half === 1) {
+          if (name === 'corners' || name === 'shots' || name === 'shots_on') m *= PUSH_STATS(lead) / norms.push[side];
+          else if (name === 'cards' || name === 'fouls') m *= CARD_PACE(htDiff) / norms.card;
+        }
         const v = def.sd ? Math.max(0, Math.round(m + m * def.sd * normal(r))) : negBin(m, def.k, r);
         addStat(stats, name, side, half ? 'h2' : 'h1', v);
         addStat(stats, name, side, 'ft', v);
@@ -197,14 +249,18 @@ function goalsByPeriod(P, r) {
   return { sport: P.sport, state: 'finalizado', per, nReg, final, ot, events, stats };
 }
 
-// Básquet: puntos por cuarto con un ritmo común a ambos equipos.
+// Básquet: puntos por cuarto con ritmo común y rotación de titulares si hay ventaja amplia al descanso.
 function basketball(P, r) {
   const per = [];
-  const quarter = () => {
+  const quarter = (dh = 0, da = 0) => {
     const c = P.sdPace * normal(r);
-    return [Math.max(0, Math.round(P.qh + c + P.sdTeam * normal(r))), Math.max(0, Math.round(P.qa + c + P.sdTeam * normal(r)))];
+    return [Math.max(0, Math.round(P.qh + dh + c + P.sdTeam * normal(r))), Math.max(0, Math.round(P.qa + da + c + P.sdTeam * normal(r)))];
   };
-  for (let i = 0; i < 4; i++) per.push(quarter());
+  for (let i = 0; i < 2; i++) per.push(quarter());
+  const htLead = per[0][0] + per[1][0] - (per[0][1] + per[1][1]);
+  // Si un equipo gana por >12 al descanso, rota banca en la 2.ª mitad (regresión parcial del parcial h2).
+  const shift = Math.abs(htLead) > 12 ? Math.sign(htLead) * Math.min(2.2, (Math.abs(htLead) - 12) * 0.12) : 0;
+  for (let i = 2; i < 4; i++) per.push(quarter(-shift, shift));
   let tot = per.reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0]);
   let ot = false;
   while (tot[0] === tot[1]) {
@@ -735,7 +791,7 @@ function setFromGames(gh, ga) {
 // En hockey, básquet y fútbol americano los empates en el tiempo reglamentario
 // son más frecuentes que con equipos independientes (los partidos parejos se
 // juegan distinto al final): se les da más peso. Béisbol: algo menos.
-const TIE_WEIGHT = { 'ice-hockey': 1.55, floorball: 1.4, basketball: 1.9, 'american-football': 1.5, handball: 1.3, baseball: 0.8 };
+const TIE_WEIGHT = { 'ice-hockey': 1.55, floorball: 1.4, basketball: 1.35, 'american-football': 1.5, handball: 1.3, baseball: 0.8 };
 
 function weightOf(rec, P) {
   if (rec.sport === 'football') return dixonColes(rec, P.lh, P.la);

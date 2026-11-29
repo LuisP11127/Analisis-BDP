@@ -84,10 +84,56 @@ test('los ajustes eligen qué tipos de mercado pueden salir en picks y combinada
   assert.equal(marketGroupOf('periodo'), 'periodos');
   assert.equal(marketGroupOf('combinado'), 'combinados');
   const c = (eventId, key, family, p, price) => ({ eventId, key, family, p, best: { source: 'betano', price }, prices: { betano: price } });
-  const list = [c(1, 'OU.corners|over|8.5', 'corners', 0.85, 1.4), c(1, '1X2|home|', 'resultado', 0.82, 1.3), c(2, 'OU|over|1.5', 'total', 0.8, 1.35)];
+  const list = [c(1, 'OU.corners|over|8.5', 'corners', 0.85, 1.45), c(1, '1X2|home|', 'resultado', 0.82, 1.38), c(2, 'OU|over|1.5', 'total', 0.8, 1.36)];
   const all = selectPicks(list);
   assert.equal(all.find((x) => x.eventId === 1).key, 'OU.corners|over|8.5');
   const s = { ...DEFAULT_SETTINGS, marketGroups: ['principales'] };
   assert.equal(selectPicks(list, s).find((x) => x.eventId === 1).key, '1X2|home|');
   for (const k of buildCombos(list, { ...s, comboTargets: [1.5] })) assert.ok(k.legs.every((l) => !l.key.includes('corners')));
+});
+
+test('rango opcional de cuotas (1.35 a 1.75) y exclusión de mercados con apuesta nula', async () => {
+  const { isPushMarket, inOddsRange } = await import('../docs/js/analysis/picks.js');
+  assert.equal(inOddsRange(1.3, DEFAULT_SETTINGS), false);
+  assert.equal(inOddsRange(1.55, DEFAULT_SETTINGS), true);
+  assert.equal(inOddsRange(1.85, DEFAULT_SETTINGS), false);
+  // Al desactivar el rango opcional se permiten cuotas desde 1.15 sin tope superior.
+  const free = { ...DEFAULT_SETTINGS, useOddsBand: false };
+  assert.equal(inOddsRange(1.22, free), true);
+  assert.equal(inOddsRange(2.1, free), true);
+
+  assert.equal(isPushMarket({ market: 'OU', line: 2 }), true);
+  assert.equal(isPushMarket({ market: 'HCP', line: -1.25 }), true);
+  assert.equal(isPushMarket({ market: 'ML', sport: 'football' }), true);
+  assert.equal(isPushMarket({ market: 'ML', sport: 'basketball' }), false);
+  assert.equal(isPushMarket({ market: 'OU', line: 2.5 }), false);
+  assert.equal(isPushMarket({ market: 'HCP', line: -1.5 }), false);
+
+  const list = [
+    { eventId: 1, sport: 'football', market: 'OU', line: 2, key: 'OU|over|2', p: 0.84, pMarket: 0.65, best: { price: 1.55, source: 'betano' } },
+    { eventId: 2, sport: 'football', market: 'OU', line: 2.5, key: 'OU|over|2.5', p: 0.82, pMarket: 0.64, best: { price: 1.55, source: 'betano' } },
+    { eventId: 3, sport: 'basketball', market: 'OU', line: 221.5, key: 'OU|over|221.5', p: 0.81, pMarket: 0.5, best: { price: 1.65, source: 'betano' } }, // 50% moneda al aire
+    { eventId: 4, sport: 'football', market: '1X2', line: null, key: '1X2|home|', p: 0.72, pMarket: 0.6, best: { price: 1.9, source: 'betano' } }, // fuera de 1.75
+  ];
+  assert.deepEqual(selectPicks(list).map((p) => p.eventId), [2]);
+  // Sin el rango tampoco se excluye la zona de moneda al aire: entra con el descuento conservador.
+  assert.deepEqual(selectPicks(list, { ...DEFAULT_SETTINGS, useOddsBand: false }).map((p) => p.eventId).sort(), [2, 3, 4]);
+  assert.deepEqual(selectPicks(list, { ...DEFAULT_SETTINGS, excludePushMarkets: false }).map((p) => p.eventId), [1, 2]);
+});
+
+test('mercados con grupo incompleto: mismos filtros con la probabilidad aproximada', () => {
+  const base = { eventId: 'e', sport: 'football', family: 'marcador', market: 'CS', sel: '1-0', line: null, key: 'CS|1-0|', best: { price: 1.5, source: 'apuestatotal' }, quality: 0.5 };
+  // Mercado aproximado 54.6 % (zona de azar) con modelo inflado: no sale con el rango activo.
+  assert.equal(selectPicks([{ ...base, p: 0.67, pMarket: null, pMarketLoose: 0.546 }]).length, 0);
+  // Con mercado aproximado 62 %: sale, con la probabilidad conservadora.
+  const [pick] = selectPicks([{ ...base, p: 0.72, pMarket: null, pMarketLoose: 0.62 }]);
+  assert.ok(pick && pick.p < 0.72 && pick.pRaw === 0.72, JSON.stringify(pick));
+});
+
+test('el pick guarda la probabilidad con la que se eligió su nivel', () => {
+  const [pick] = selectPicks([{ eventId: 'e', sport: 'football', family: 'resultado', market: '1X2', sel: 'home', line: null, key: '1X2|home|', p: 0.84, pMarket: 0.62, best: { price: 1.6, source: 'apuestatotal' } }]);
+  assert.equal(pick.pRaw, 0.84);
+  assert.ok(Math.abs(pick.p - (0.84 - 0.25 * 0.22 + 0.02)) < 1e-4, String(pick.p));
+  assert.equal(pick.level, 'alta');
+  assert.ok(Math.abs(pick.ev - (pick.p * 1.6 - 1)) < 1e-9);
 });

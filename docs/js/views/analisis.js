@@ -1,6 +1,6 @@
 // Pestaña "Análisis": el último análisis estadístico y el último con red
 // neuronal, comparados y cada uno con sus picks por nivel y combinadas.
-import { MIN_SAMPLES } from '../analysis/neural.js';
+import { MIN_NEW_ROWS as MIN_SAMPLES } from '../analysis/neural.js';
 import { BOOKMAKERS, LEVELS } from '../analysis/picks.js';
 import { sportOf } from '../sports.js';
 import { fmtDateTime, fmtTime, h, pct } from '../util.js';
@@ -51,13 +51,14 @@ function pickCard(p, ev, method) {
       { class: 'nums' },
       h('span', { class: 'odds' }, p.best.price.toFixed(2)),
       h('span', { class: 'meta' }, BOOKMAKERS[p.best.source]),
-      h('span', { class: 'prob' }, `Prob. ${pct(p.p)}`),
+      h('span', { class: 'prob', title: p.pRaw != null && Math.abs(p.pRaw - p.p) >= 0.005 ? `Probabilidad conservadora (con la que se eligió el nivel). Sin descontar: ${pct(p.pRaw)}` : '' }, `Prob. ${pct(p.p)}`),
       p.ev > 0.01 ? h('span', { class: 'value' }, `+${Math.round(p.ev * 100)}% de valor`) : null,
     ),
     h('div', { class: 'meter' }, h('span', { style: `width:${Math.round(p.p * 100)}%` })),
-    method === 'red_neuronal' && Math.abs(p.p - p.pBase) >= 0.005
-      ? h('div', { class: 'meta' }, `Estadístico ${pct(p.pBase)} → red neuronal ${pct(p.p)}`)
+    method === 'red_neuronal' && Math.abs((p.pRaw ?? p.p) - p.pBase) >= 0.005
+      ? h('div', { class: 'meta' }, `Estadístico ${pct(p.pBase)} → red neuronal ${pct(p.pRaw ?? p.p)}`)
       : null,
+    p.pRaw != null && Math.abs(p.pRaw - p.p) >= 0.005 ? h('div', { class: 'meta' }, `Análisis ${pct(p.pRaw)} → conservadora ${pct(p.p)} (descuenta la diferencia con el mercado)`) : null,
     others.length ? h('div', { class: 'meta' }, `Otras cuotas: ${others.join(' · ')}`) : null,
     p.factors?.length ? h('ul', {}, p.factors.map((f) => h('li', {}, f))) : null,
   );

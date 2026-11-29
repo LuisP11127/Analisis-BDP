@@ -41,9 +41,11 @@ resultados. Funciona en el **celular y en la PC**:
   estadístico con lo que aprende de los resultados reales; además de los datos
   del partido usa las noticias de cada equipo (menciones, lesiones/sanciones y
   tono). Se reentrena cada vez que actualizas resultados y solo corrige cuando
-  mejora en partidos que no usó para entrenar (necesita al menos 200 resultados).
+  mejora en partidos que no usó para entrenar (necesita al menos 3000 resultados guardados con la fórmula actual del análisis estadístico; los anteriores tienen otra escala de probabilidad y no se usan).
 - **Picks por nivel de confianza**: alta (≥ 80 %), moderada-alta (70–80 %) y
-  moderada (60–70 %), con la mejor cuota entre Apuesta Total y Betano.
+  moderada (60–70 %), con la mejor cuota entre Apuesta Total y Betano, filtrando
+  la zona de moneda al aire (~50 %) y acotando por defecto al rango rentable
+  **1.35–1.75** sin mercados con apuesta nula (opcional en **⚙ Ajustes**).
 - **Combinadas** de cuota 5 o más (y 10 o más) en una misma casa, con la mayor
   probabilidad estimada posible.
 - **Ambos análisis**: hace el estadístico y el de red neuronal con los mismos
@@ -60,19 +62,21 @@ resultados. Funciona en el **celular y en la PC**:
   y método, cuenta una sola vez; una apuesta cuyo dato no publica ninguna
   fuente queda nula a los 4 días.
 - **Selector** (pestaña antes del Historial): al terminar un análisis
-  (estadístico, red neuronal o ambos) toma sus picks de los tres niveles, sin
-  los que tienen la etiqueta de valor ni las combinadas, y elige los que caen
-  en un mercado de una liga con **al menos 10 apuestas resueltas** y **67% o
-  más** de acierto. Si el mercado tiene **33% o menos**, el pick aparece con
-  *Elegir inversa* y se apuesta lo contrario (más ↔ menos, sí ↔ no, local ↔
-  visitante; en doble oportunidad, el resultado que queda fuera: 1X → gana el
-  visitante). Las cifras son las de *Por deporte* de cada método, desde el 31
-  de octubre, y se recalculan en cada análisis. Tiene dos secciones: **General**
-  (tipo de mercado de la liga, como *Ligas y mercados*) y **Por lado** (cada
-  lado del mercado, como *Ligas y lados*). Si los dos análisis dan la misma
-  apuesta sale una vez como «Est + Red Neu». Las dos secciones se guardan con
-  el análisis, se liquidan con *Actualizar resultados* y tienen su propio
-  seguimiento por día (directas e inversas), sin sumarse a los otros análisis.
+  (estadístico, red neuronal o ambos) toma sus picks de los tres niveles y elige
+  los que caen en un mercado de una liga con **al menos 10 apuestas resueltas**
+  y fuera de la zona de azar (cota de Wilson ≥ 60 % con **70 % o más** de
+  acierto para apuesta directa; o cota ≤ 40 % con **30 % o menos** para *Elegir
+  inversa*). En la inversa se apuesta el complemento matemático exacto (más ↔
+  menos, sí ↔ no, local ↔ visitante en mercados de 2 vías; en 1X2 pasa a doble
+  oportunidad: local → X2, visitante → 1X, empate → 12; en doble oportunidad, el
+  resultado que queda fuera: 1X → gana el visitante). Las cifras son las de *Por
+  deporte* de cada método, desde el 31 de octubre, y se recalculan en cada
+  análisis. Tiene dos secciones: **General** (tipo de mercado de la liga, como
+  *Ligas y mercados*) y **Por lado** (cada lado del mercado, como *Ligas y
+  lados*). Si los dos análisis dan la misma apuesta sale una vez como «Est + Red
+  Neu». Las dos secciones se guardan con el análisis, se liquidan con
+  *Actualizar resultados* y tienen su propio seguimiento por día (directas e
+  inversas), sin sumarse a los otros análisis.
 - **Random bets** (en el Historial): eliges cuántas apuestas quieres y el botón
   *🎲 Random bets* las sortea al azar entre los picks de todos los análisis
   guardados (estadístico, red neuronal y los que haya), sin repetir, solo de
@@ -96,10 +100,12 @@ resultados. Funciona en el **celular y en la PC**:
     que los picks (córners y tarjetas incluidos); si nadie publica el dato, se
     anulan y se devuelve el monto. Se guardan en `docs/data/apuestas/demo.json`.
 
-Los niveles, la cuota mínima, las cuotas objetivo de las combinadas, **qué tipos
-de mercado pueden salir como pick** (principales, periodos, estadísticas,
-marcador, combinados, otros), si se abre la página de cada partido en Betano y
-el token de GitHub se cambian en **⚙ Ajustes**.
+Los niveles, el **rango opcional de cuotas** (1.35 a 1.75 por defecto, activable
+o desactivable), la exclusión de mercados con apuesta nula, las cuotas objetivo
+de las combinadas, **qué tipos de mercado pueden salir como pick** (principales,
+periodos, estadísticas, marcador, combinados, otros, jugadores), si se abre la
+página de cada partido en Betano y el token de GitHub se cambian en
+**⚙ Ajustes**.
 
 ## Cómo se usa
 

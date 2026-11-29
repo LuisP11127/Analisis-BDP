@@ -7,7 +7,7 @@
 
 export const SPORTS = [
   { slug: 'football', name: 'Fútbol', icon: '⚽', model: 'goals', draw: true, dc: true, btts: true, lines: [0.5, 1.5, 2.5, 3.5, 4.5], ha: 1.2, unit: 'goles' },
-  { slug: 'basketball', name: 'Básquet', icon: '🏀', model: 'points', ha: 2.5, sdMargin: 0.055, sdTotal: 0.08, unit: 'puntos' },
+  { slug: 'basketball', name: 'Básquet', icon: '🏀', model: 'points', ha: 2.5, unit: 'puntos' }, // dispersión: ver pointsModel (crece con √total)
   { slug: 'tennis', name: 'Tenis', icon: '🎾', model: 'tennis', neutral: true, unit: 'sets' },
   { slug: 'baseball', name: 'Béisbol', icon: '⚾', model: 'goals', lines: [7.5, 8.5, 9.5], ha: 1.04, unit: 'carreras' },
   { slug: 'ice-hockey', name: 'Hockey', icon: '🏒', model: 'goals', lines: [4.5, 5.5, 6.5], ha: 1.08, unit: 'goles' },

@@ -51,7 +51,14 @@
       <label>Confianza alta: probabilidad mínima (%)<input name="alta" type="number" min="50" max="99" step="1"></label>
       <label>Moderada-alta: probabilidad mínima (%)<input name="moderadaAlta" type="number" min="50" max="99" step="1"></label>
       <label>Moderada: probabilidad mínima (%)<input name="moderada" type="number" min="50" max="99" step="1"></label>
-      <label>Cuota mínima de cada pick<input name="minOdds" type="number" min="1.01" max="3" step="0.01"></label>
+      <fieldset class="odds-band">
+        <legend>Rango de cuotas y líneas nulas</legend>
+        <label class="check"><input type="checkbox" name="useOddsBand"> Acotar picks a un rango de cuotas (opcional; recomendado: 1.35 a 1.75)</label>
+        <label>Cuota mínima de cada pick<input name="minOdds" type="number" min="1.01" max="5" step="0.01"></label>
+        <label>Cuota máxima de cada pick<input name="maxOdds" type="number" min="1.10" max="15" step="0.01"></label>
+        <p class="note">Si desmarcas el rango, se aceptan cuotas desde 1.15 sin tope máximo (también selecciones que el mercado da por debajo del 55 %, con el mismo descuento conservador).</p>
+        <label class="check"><input type="checkbox" name="excludePushMarkets"> Excluir mercados con posible apuesta nula o media (hándicaps/totales enteros como 2.0, cuartos 2.25 y empate no válido)</label>
+      </fieldset>
       <label>Cuotas objetivo de las combinadas (separadas por coma)<input name="comboTargets" type="text"></label>
       <label>Combinadas: probabilidad mínima de cada selección (%)<input name="comboMinProb" type="number" min="50" max="99" step="1"></label>
       <label>Combinadas: máximo de selecciones<input name="comboMaxLegs" type="number" min="2" max="12" step="1"></label>
