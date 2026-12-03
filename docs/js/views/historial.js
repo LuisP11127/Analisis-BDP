@@ -131,7 +131,10 @@ export const leagueName = (k) => {
 // Pestaña "Por deporte" del detalle: cada deporte con sus tipos de mercado
 // (todos los días; solo picks, las combinadas mezclan deportes y mercados).
 // "Por deporte" solo cuenta los días desde esta fecha.
-export const SPORT_FROM = '2026-10-31';
+// El historial (paneles, días, "Por deporte" y selector) cuenta desde la
+// configuración actual (rango 1.35–1.75 y calibración nueva). Los días
+// anteriores siguen guardados en data/historial/, solo no se muestran.
+export const SPORT_FROM = '2026-12-02';
 function sportView(app, t, methods) {
   const list = methods.filter(([id]) => t.methods[id]);
   if (!list.length) return h('div', { class: 'empty' }, 'Todavía no hay picks.');
@@ -496,7 +499,8 @@ export function renderHistorial(root, app) {
   const draw = randomPanel(app);
   if (draw) root.append(draw);
 
-  const index = state.index || { days: {} };
+  const all = state.index || { days: {} };
+  const index = { ...all, days: Object.fromEntries(Object.entries(all.days || {}).filter(([d]) => d >= SPORT_FROM)) };
   const t = totals(index);
   // Las random bets aparecen cuando ya hay alguna guardada.
   const methods = METHODS.filter(([id]) => id !== RANDOM || t.methods[RANDOM]);
@@ -511,7 +515,7 @@ export function renderHistorial(root, app) {
 
   const dates = Object.keys(index.days).sort().reverse();
   if (!dates.length) {
-    root.append(h('div', { class: 'empty' }, 'Todavía no hay análisis guardados. Cada análisis que hagas se guarda aquí con sus resultados.'));
+    root.append(h('div', { class: 'empty' }, `Todavía no hay análisis desde el ${fmtDay(SPORT_FROM).split(', ').pop()}. Cada análisis que hagas se guarda aquí con sus resultados.`));
     return;
   }
   const filter = state.histMethod || 'ambos';
