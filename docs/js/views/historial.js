@@ -513,7 +513,7 @@ export function renderHistorial(root, app) {
     ),
   );
 
-  const dates = Object.keys(index.days).sort().reverse();
+  const dates = Object.keys(all.days || {}).sort().reverse(); // se muestran todos; solo cuentan desde SPORT_FROM
   if (!dates.length) {
     root.append(h('div', { class: 'empty' }, `Todavía no hay análisis desde el ${fmtDay(SPORT_FROM).split(', ').pop()}. Cada análisis que hagas se guarda aquí con sus resultados.`));
     return;
@@ -539,13 +539,14 @@ export function renderHistorial(root, app) {
     return;
   }
   for (const date of dates) {
-    const s = index.days[date];
+    const s = all.days[date];
+    const old = date < SPORT_FROM;
     const open = state.openDays.has(date);
     const lines = s.methods ? DAY_METHODS.filter(([id]) => s.methods[id] && (filter === 'ambos' || filter === id)).map(([id]) => [SHORT[id], s.methods[id]]) : [['', s]];
     const head = h(
       'button',
       { class: 'day-head', onclick: () => app.toggleDay(date) },
-      h('span', { class: 'date' }, fmtDay(date)),
+      h('span', { class: 'date' }, fmtDay(date), old ? h('span', { class: 'note old-day', title: `Anterior al ${fmtDay(SPORT_FROM).split(', ').pop()}: se muestra, pero no suma en los totales, "Por deporte" ni el selector` }, ' · no cuenta') : null),
       h(
         'span',
         { class: 'day-lines' },
@@ -563,7 +564,7 @@ export function renderHistorial(root, app) {
         ),
       ),
     );
-    const box = h('div', { class: 'day' }, head);
+    const box = h('div', { class: `day${old ? ' old' : ''}` }, head);
     if (open) box.append(h('div', { class: 'day-body' }, dayTables(s, filter), state.dayCache.has(date) ? dayBody(app, date, state.dayCache.get(date), filter) : h('div', { class: 'note' }, 'Cargando…')));
     root.append(box);
   }
