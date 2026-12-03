@@ -407,3 +407,4 @@ tr.sub3 td:first-child { padding-left: 64px; color: var(--muted); font-size: 12p
 .sel-rules li { font-size: 13px; overflow-wrap: anywhere; }
 .sel-sections { margin-bottom: 16px; }
 .toolbar h3 { margin: 0; font-size: 16px; }
+.day.old { opacity: 0.75; }
