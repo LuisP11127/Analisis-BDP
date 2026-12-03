@@ -194,7 +194,7 @@ async function withoutExtension(browser, errors) {
   const est = pastMethod([9, 1], [2, 10], { [PL]: { resultado: { home: S(5, 5) } }, [L1]: { resultado: { home: S(9, 1), away: S(0, 2) } } });
   const rnPast = pastMethod([8, 2], [0, 0], { [PL]: { resultado: { home: S(8, 2) } } });
   const { byLevel: _l, combos: _c, bySport: _s, byMarket: _m, bySportMarket: _sm, bySportLeague: _sl, bySportLeagueMarket: _slm, bySportLeagueSide: _sls, ...plainEst } = est;
-  const PAST = '2026-11-01';
+  const PAST = '2026-12-02';
   repo.set('docs/data/historial/index.json', {
     text: JSON.stringify({ days: { [PAST]: { ...S(19, 13), v: 8, byLevel: { alta: S(19, 13) }, byMethod: { estadistico: plainEst }, combos: S(0, 0), methods: { estadistico: est, red_neuronal: rnPast }, pendingAll: 0 } }, updated: null }),
     sha: 'pasado',
@@ -546,7 +546,7 @@ async function withoutExtension(browser, errors) {
     const dayFilter = '#tab-historial [aria-label="Análisis a mostrar en cada día"]';
     await page.click(`${dayFilter} button:has-text("Por deporte")`);
     const sportTab = await page.textContent('#tab-historial .sport-view');
-    check('"Por deporte" cuenta desde el 31 de octubre', /Desde el 31 de octubre/.test(sportTab));
+    check('"Por deporte" cuenta desde el 2 de diciembre', /Desde el 2 de diciembre/.test(sportTab));
     check('pestaña "Por deporte": cada deporte con sus mercados', /Fútbol/.test(sportTab) && (await page.$$('#tab-historial .sport-view tr.sub')).length > 0 && /%/.test(sportTab) && !(await page.$('#tab-historial .day')), sportTab.replace(/\s+/g, ' ').slice(0, 160));
     await page.click('#tab-historial .sport-view .segmented button:has-text("Red neuronal")');
     check('la pestaña "Por deporte" cambia de método', (await page.textContent('#tab-historial .sport-view .segmented button.active')) === 'Red neuronal');
