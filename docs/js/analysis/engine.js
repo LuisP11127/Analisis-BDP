@@ -167,7 +167,7 @@ async function bookmakerOffers(events, sources, progress, { allMarkets = true } 
   const bErrors = [];
   for (const [sport, evs] of bySport) {
     try {
-      const list = (await ext.call('betano', 'getOdds', { sport }, { timeout: 90000 })).items;
+      const list = (await ext.call('betano', 'getOdds', { sport, leagues: evs.map((e) => ({ league: e.tournament?.name || '', country: e.category?.name || '' })) }, { timeout: 240000 })).items;
       for (const ev of evs) {
         const m = matchEvent(ev, list, { toleranceMin: sport === 'tennis' ? 90 : 25 });
         if (m) matched.push({ ev, m });

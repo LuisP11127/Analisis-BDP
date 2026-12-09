@@ -10,7 +10,7 @@ const BASE = 'https://www.betano.pe';
 // Ruta de cada deporte de Sofascore en Betano.
 const PATHS = {
   football: 'futbol',
-  basketball: 'baloncesto',
+  basketball: 'basquetbol', // betano.pe/sport/basquetbol/ (no "baloncesto")
   tennis: 'tenis',
   baseball: 'beisbol',
   'ice-hockey': 'hockey-sobre-hielo',
@@ -96,7 +96,20 @@ async function collectInPage(waitMs) {
       // respuesta que no es JSON
     }
   }
-  return { title: document.title, url: location.href, text: (document.body?.innerText || '').slice(0, 200), hooked: Boolean(window.__bdpHook), sources };
+  // Enlaces a ligas: /sport/futbol/campeonatos/champions-league/188566/, /sport/basquetbol/ee-uu/ncaa/443g/...
+  const links = [];
+  const seen = new Set();
+  for (const el of document.querySelectorAll('a[href*="/sport/"]')) {
+    try {
+      const u = new URL(el.href, location.href);
+      if (!/^\/sport\/[^/]+\/.+\/\d+g?\/?$/.test(u.pathname) || seen.has(u.pathname)) continue;
+      seen.add(u.pathname);
+      links.push({ url: u.origin + u.pathname, text: (el.innerText || el.textContent || '').trim().slice(0, 80) });
+    } catch {
+      // enlace inválido
+    }
+  }
+  return { title: document.title, url: location.href, text: (document.body?.innerText || '').slice(0, 200), hooked: Boolean(window.__bdpHook), sources, links };
 }
 
 // Corre dentro de la página de UN partido: además de esperar los datos, abre
@@ -196,20 +209,66 @@ export async function getEventMarkets({ urls = {}, waitMs = 15000, maxTabs = 25 
   return { mode: 'tab', items, notes };
 }
 
-// Devuelve { via, items } indicando de dónde salieron los datos.
-export async function getOdds({ sport = 'football' } = {}) {
+// Palabras de un nombre de liga para compararlo con el enlace de Betano
+// ("Champions League - Fase de liga" ~ "champions-league", "Eurocup" ~ "eurocopa").
+const LEAGUE_ALIAS = { eurocup: 'eurocopa', euroleague: 'euroliga', 'europa league': 'uefa europa league', 'laliga ea sports': 'laliga', 'laliga hypermotion': 'laliga 2', 'fiba europe cup': 'fiba europe cup', 'primera a': 'liga betplay' };
+const words = (s) =>
+  String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter((w) => (w.length > 1 || /\d/.test(w)) && !['de', 'la', 'el', 'fase', 'liga', 'league', 'campeonatos', 'sport', 'temporada', 'regular', 'clausura', 'apertura', 'cuadrangular'].includes(w));
+export function leagueScore(want, link) {
+  const name = String(want.league || '').toLowerCase();
+  const target = words(LEAGUE_ALIAS[name.split(' - ')[0].trim()] || name.split(' - ')[0]);
+  if (!target.length) return 0;
+  const have = new Set([...words(link.text), ...words(new URL(link.url).pathname)]);
+  const hits = target.filter((w) => have.has(w)).length;
+  const country = words(want.country).some((w) => have.has(w)) ? 0.25 : 0;
+  return hits / target.length + country;
+}
+
+const MAX_LEAGUE_PAGES = 8;
+
+// Devuelve { via, items } indicando de dónde salieron los datos. La página del
+// deporte solo trae las "tendencias"; con leagues ([{ league, country }] de los
+// partidos elegidos) se abre además la página de cada liga en Betano.
+export async function getOdds({ sport = 'football', leagues = [] } = {}) {
   const page = pageFor(sport);
   const attempts = [];
   try {
     const found = await runInSiteTab(page, collectInPage, [20000], { ownOnly: true, navigate: true });
     const events = new Map();
     const vias = [];
-    for (const src of found?.sources || []) {
-      const list = findAll(src.data, isEvent);
-      vias.push(`${src.via} (${list.length} eventos)`);
-      for (const e of list) events.set(String(e.id ?? `${e.name}|${e.startTime}`), e);
+    const addFrom = (res, label) => {
+      let n = 0;
+      for (const src of res?.sources || []) {
+        const list = findAll(src.data, isEvent);
+        n += list.length;
+        for (const e of list) events.set(String(e.id ?? `${e.name}|${e.startTime}`), e);
+      }
+      vias.push(`${label} (${n} eventos)`);
+    };
+    addFrom(found, 'página del deporte');
+    // Ligas de los partidos elegidos: la página de cada una trae todos sus partidos.
+    const links = found?.links || [];
+    const chosen = [];
+    const uniq = new Map(leagues.map((l) => [`${l.league}|${l.country}`, l]));
+    for (const want of uniq.values()) {
+      const best = links.map((l) => ({ l, s: leagueScore(want, l) })).sort((a, b) => b.s - a.s)[0];
+      if (best && best.s >= 0.99 && !chosen.some((c) => c.url === best.l.url)) chosen.push({ ...best.l, want: want.league });
     }
-    if (events.size) return { mode: 'tab', via: vias.filter((v) => !v.endsWith('(0 eventos)')).join(', '), items: [...events.values()].map((e) => toOdds(e, page)), attempts };
+    for (const link of chosen.slice(0, MAX_LEAGUE_PAGES)) {
+      try {
+        addFrom(await runInSiteTab(link.url, collectInPage, [12000], { ownOnly: true, navigate: true }), `${link.text || link.url}`);
+      } catch (e) {
+        attempts.push({ via: link.url, error: e.message });
+      }
+    }
+    const leaguesInfo = { pedidas: [...uniq.values()].map((l) => l.league), abiertas: chosen.map((c) => `${c.want} → ${c.text} (${c.url})`), enlaces: links.length };
+    if (events.size) return { mode: 'tab', via: vias.filter((v) => !v.endsWith('(0 eventos)')).join(', '), items: [...events.values()].map((e) => toOdds(e, page)), attempts, leagues: leaguesInfo, links };
     attempts.push({
       via: 'página del deporte',
       error: 'sin eventos con cuotas',
@@ -240,7 +299,7 @@ export default {
   name: 'Betano',
   role: 'Cuotas (requiere conexión desde Perú)',
   async diagnose() {
-    const { mode, via, items, attempts } = await getOdds();
+    const { mode, via, items, attempts, links = [], leagues } = await getOdds({ leagues: [{ league: 'Champions League', country: 'Europa' }] });
     // Un partido abierto en su página: cuántos mercados trae en total.
     const withUrl = items.find((e) => e.url);
     let event = null;
@@ -257,7 +316,7 @@ export default {
       mode,
       count: items.length,
       sample: items.slice(0, 3),
-      details: { via, attempts, marketNames: [...new Set(items.flatMap((e) => e.markets.map((m) => m.name)))].slice(0, 30), paginaDelPartido: event },
+      details: { via, attempts, ligas: leagues, enlacesDeLigas: links.slice(0, 60).map((l) => `${l.text} → ${l.url}`), marketNames: [...new Set(items.flatMap((e) => e.markets.map((m) => m.name)))].slice(0, 30), paginaDelPartido: event },
     };
   },
 };
