@@ -38,3 +38,30 @@ test('Betano: liga de cada partido por nombre y país', () => {
   assert.equal(pick('LaLiga Hypermotion', 'ESPAÑA'), '/sport/futbol/espana/segunda-division/10000/');
   assert.equal(pick('Premier League', 'England'), '/sport/futbol/inglaterra/premier-league/1/');
 });
+
+test('Betano: partidos reales de su API se leen con sus líneas', async () => {
+  const fs = await import('node:fs');
+  const { toOdds, marketTypesOf } = await import('../extension/sources/betano.js');
+  const { findAll } = await import('../extension/lib/model.js');
+  const { offersFromBetano } = await import('../docs/js/analysis/markets.js');
+  const read = (f) => JSON.parse(fs.readFileSync(new URL(`./fixtures/betano/${f}`, import.meta.url), 'utf8'));
+  const isEvent = (o) => Array.isArray(o.markets) && o.markets.some((m) => m?.selections?.some((s) => s.price > 1));
+
+  const euro = read('eurocopa.json');
+  assert.deepEqual(marketTypesOf(euro), ['overunder', 'handicap']);
+  const [ev] = findAll(euro, isEvent).map((e) => toOdds(e, 'https://www.betano.pe/sport/basquetbol/'));
+  assert.equal(ev.home, 'Ulm');
+  assert.equal(ev.away, 'Manresa');
+  assert.equal(ev.url, 'https://www.betano.pe/live/ulm-manresa/96009316/');
+  const ours = { sport: 'basketball', home: { name: 'Ratiopharm Ulm' }, away: { name: 'Manresa' } };
+  const offers = offersFromBetano(ev.markets, ev, ours, false);
+  const has = (market, sel, line, price) => offers.some((o) => o.market === market && o.sel === sel && o.line === line && o.price === price);
+  assert.ok(has('ML', 'home', null, 1.37) && has('ML', 'away', null, 2.95), JSON.stringify(offers));
+  assert.ok(has('HCP', 'home', -4.5, 1.8) && has('HCP', 'away', -4.5, 1.95), JSON.stringify(offers));
+  assert.ok(has('OU', 'over', 175.5, 1.83) && has('OU', 'under', 175.5, 1.91), JSON.stringify(offers));
+
+  const [ucl] = findAll(read('champions-overunder.json'), isEvent).map((e) => toOdds(e, 'https://www.betano.pe/sport/futbol/'));
+  const goals = offersFromBetano(ucl.markets, ucl, { sport: 'football', home: { name: 'Bodo/Glimt' }, away: { name: 'Atlético Madrid' } }, false);
+  assert.ok(goals.some((o) => o.market === 'OU' && o.sel === 'over' && o.line === 3.5 && o.price === 2.37), JSON.stringify(goals));
+  assert.ok(goals.some((o) => o.market === 'OU' && o.sel === 'under' && o.line === 3.5 && o.price === 1.6));
+});

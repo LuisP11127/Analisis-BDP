@@ -43,7 +43,7 @@ function isEvent(o) {
   return Array.isArray(o.markets) && o.markets.some((m) => Array.isArray(m?.selections) && m.selections.some((s) => priceOf(s) > 1));
 }
 
-function toOdds(e, page) {
+export function toOdds(e, page) {
   const names = (e.participants || []).map((p) => p.name).filter(Boolean);
   const [home, away] = names.length >= 2 ? names : String(e.name || e.shortName || '').split(/\s+-\s+|\s+vs\.?\s+/i);
   return {
@@ -60,7 +60,10 @@ function toOdds(e, page) {
       .map((m) => ({
         name: m.name || m.type || '',
         type: m.type || '',
-        selections: m.selections.map((s) => ({ name: s.name || s.fullName || '', price: priceOf(s) })).filter((s) => s.price > 1),
+        // La línea va en el nombre ("Más de 175.5", "Ulm -4.5") y en handicap (respaldo si el nombre no la trae).
+        selections: m.selections
+          .map((s) => ({ name: s.name || s.fullName || '', price: priceOf(s), ...(Number.isFinite(Number(s.handicap)) && Number(s.handicap) !== 0 ? { line: Number(s.handicap) } : {}) }))
+          .filter((s) => s.price > 1),
       })),
   };
 }
@@ -287,8 +290,12 @@ export function leagueScore(want, l) {
 }
 
 const MAX_LEAGUES = 12; // ligas por deporte que se piden a la API
-const API_REQ = '?req=la,s,stnf,c,mb';
-const apiOf = (path) => `${BASE}/api${path.startsWith('/') ? path : `/${path}`}${path.endsWith('/') ? '' : '/'}${API_REQ}`;
+const MAX_MARKET_TYPES = 5; // tipos de mercado extra por liga (más/menos, doble oportunidad, ambos anotan...)
+// La API de una liga trae solo el mercado principal; los demás se piden con bt=<tipo>
+// (los tipos están en data.parentMarkets[].markets[].type: overunder, doublechance...).
+const apiOf = (path, bt = null) => `${BASE}/api${path.startsWith('/') ? path : `/${path}`}${path.endsWith('/') ? '' : '/'}?${bt ? `bt=${encodeURIComponent(bt)}&` : ''}req=la,s,stnf,c,mb`;
+export const marketTypesOf = (data) =>
+  [...new Set((data?.data?.parentMarkets || []).flatMap((p) => (p.markets || []).map((m) => m.type)).filter((t) => typeof t === 'string' && /^[a-z]+$/.test(t)))].filter((t) => t !== 'matchresult');
 
 // Ligas de un deporte según la API de Betano (las que tienen partidos):
 // data.topLeagues y data.regionGroups[].regions[].leagues[] -> [{ name, region, url }].
@@ -323,10 +330,16 @@ export async function getOdds({ sport = 'football', leagues = [] } = {}) {
   const attempts = [];
   const events = new Map();
   const vias = [];
+  // Un mismo partido llega en varias respuestas (una por tipo de mercado): se juntan sus mercados.
   const addEvents = (data, label) => {
     const list = findAll(data, isEvent);
-    for (const e of list) events.set(String(e.id ?? `${e.name}|${e.startTime}`), e);
-    vias.push(`${label} (${list.length} eventos)`);
+    for (const e of list) {
+      const key = String(e.id ?? `${e.name}|${e.startTime}`);
+      const prev = events.get(key);
+      if (!prev) events.set(key, { ...e, markets: [...e.markets] });
+      else for (const m of e.markets) if (!prev.markets.some((x) => (x.id != null && x.id === m.id) || (x.name === m.name && x.handicap === m.handicap))) prev.markets.push(m);
+    }
+    if (label) vias.push(`${label} (${list.length} eventos)`);
   };
   let leaguesInfo = null;
   let all = [];
@@ -338,7 +351,15 @@ export async function getOdds({ sport = 'football', leagues = [] } = {}) {
       const chosen = chooseLeagues(uniq, all);
       for (const l of chosen.slice(0, MAX_LEAGUES)) {
         try {
-          addEvents(await fetchInTab(page, apiOf(l.url)), `${l.name} (${l.region})`);
+          const first = await fetchInTab(page, apiOf(l.url));
+          addEvents(first, `${l.name} (${l.region})`);
+          for (const bt of marketTypesOf(first).slice(0, MAX_MARKET_TYPES)) {
+            try {
+              addEvents(await fetchInTab(page, apiOf(l.url, bt)), null);
+            } catch (e) {
+              attempts.push({ via: `${l.url} bt=${bt}`, error: e.message });
+            }
+          }
         } catch (e) {
           attempts.push({ via: l.url, error: e.message });
         }
