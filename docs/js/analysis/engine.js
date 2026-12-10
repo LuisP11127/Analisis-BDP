@@ -62,12 +62,37 @@ export function blend(pModel, pMarket, quality, kind, { loose = false } = {}) {
   return sigmoid(lMkt + (1 - wMarket) * deltaEff);
 }
 
-function bestPrice(prices) {
-  let best = null;
-  for (const source of BETTABLE) if (prices[source] > 1 && (!best || prices[source] > best.price)) best = { source, price: prices[source] };
-  if (!best && prices.sofascore > 1) best = { source: 'sofascore', price: prices.sofascore, reference: true };
-  return best;
+// Mejor cuota entre las casas. Si una paga mucho más que la otra por la misma
+// apuesta (más de 10 puntos de probabilidad: 1.70 frente a 1.08), casi siempre
+// es un mercado mal leído (otro periodo, otra línea): se usa la más baja.
+export const PRICE_GAP = 0.1;
+export function bestPrice(prices) {
+  const list = BETTABLE.filter((s) => prices[s] > 1).map((source) => ({ source, price: prices[source] }));
+  if (list.length) {
+    const low = Math.min(...list.map((x) => x.price));
+    const ok = list.filter((x) => 1 / low - 1 / x.price <= PRICE_GAP);
+    return ok.reduce((a, b) => (b.price > a.price ? b : a));
+  }
+  if (prices.sofascore > 1) return { source: 'sofascore', price: prices.sofascore, reference: true };
+  return null;
 }
+
+// Mercados en que las casas no se parecen (más de 12 puntos de probabilidad sin
+// margen): uno de los dos está mal leído y no se apuesta. Set de claves.
+export function conflictingKeys(offers) {
+  const per = BETTABLE.map((s) => marketProbabilities(offers.filter((o) => o.source === s)));
+  const out = new Set();
+  for (const [key, p] of per[0]) {
+    const q = per[1].get(key);
+    if (q != null && Math.abs(p - q) > 0.12) out.add(key);
+  }
+  return out;
+}
+
+// El modelo lo da casi seguro (95 % o más) y la cuota paga como si fuera
+// dudoso (80 % o menos): señal de mercado mal leído (p. ej. "más de 0.5 goles"
+// que en realidad era de un periodo). No se apuesta.
+const implausible = (pModel, price) => pModel != null && price > 1 && ((pModel >= 0.95 && 1 / price <= 0.8) || (pModel <= 0.05 && 1 / price >= 0.2));
 
 function formText(f) {
   if (!f?.last5?.length) return '';
@@ -324,6 +349,7 @@ export function baseCandidates(ev, d, offers, { xg, simulations = SIMULATIONS } 
   const model = predict(ev, d, cfg, { lines: { OU: halfLines(legacy, 'OU'), HCP: halfLines(legacy, 'HCP') }, xg });
   const kind = model?.kind || cfg.model;
   const pMarket = marketProbabilities(offers);
+  const conflicts = conflictingKeys(offers);
   const pLoose = looseProbabilities(offers);
   const prices = pricesByKey(offers);
   const keys = new Map();
@@ -390,6 +416,7 @@ export function baseCandidates(ev, d, offers, { xg, simulations = SIMULATIONS } 
     const priceMap = prices.get(key) || {};
     const best = bestPrice(priceMap);
     if (pBase == null || !best) continue; // sin cuota no se puede apostar ni aprender
+    if (conflicts.has(key) || implausible(c.pModel, best.price)) continue; // mercado probablemente mal leído
     const cand = {
       key,
       eventId: ev.id,

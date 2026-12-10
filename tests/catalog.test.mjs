@@ -225,3 +225,38 @@ test('Betano fútbol: jugadores, «primeros» y carreras sin datos no se leen co
   assert.equal(P('Carrera a X córners', ['Fulham a 3', 'Brentford FC a 3', 'Ninguno a 3', 'Fulham a 5']), 'NO:special');
   assert.equal(P('Carrera a X Tarjetas', ['Fulham a 2', 'Brentford FC a 2', 'Ninguno a 2']), 'NO:special');
 });
+
+test('Betano NCAA: «Ganar ambas mitades» no es el ganador del partido', () => {
+  const r = parseMarket('Ganar ambas mitades', [{ name: 'Fordham Rams', price: 1.7 }, { name: 'Ninguno', price: 2.15 }, { name: 'Bryant Bulldogs', price: 27 }], { sport: 'basketball', home: 'Fordham Rams', away: 'Bryant Bulldogs' });
+  assert.deepEqual(r.outcomes.map((o) => `${o.spec.t}@${o.spec.scope}:${o.spec.team} ${o.sel}`), ['WINALL@halves:home yes', 'WINALL@halves:null no', 'WINALL@halves:away yes']);
+});
+
+test('Betano NHL: penalizaciones no se leen como goles', () => {
+  const ctx = { sport: 'ice-hockey', home: 'Tampa Bay Lightning', away: 'Boston Bruins' };
+  const P = (name, sels) => {
+    const r = parseMarket(name, sels.map((n, i) => ({ name: n, price: 1.4 + i / 2 })), ctx);
+    return r?.unsupported ? `NO:${r.unsupported}` : [...new Set(r.outcomes.map((o) => o.market))].join(',');
+  };
+  assert.equal(P('Penalización mayor', ['1+', '3+']), 'NO:special');
+  assert.equal(P('Total de penalizaciones de 2 minutos', ['8+', '9+', '10+']), 'NO:special');
+  assert.equal(P('Tampa Bay Lightning - Total de penalizaciones de 2 minutos', ['3+', '4+']), 'NO:special');
+  assert.equal(P('Total de tiros a portería', ['51+', '54+']), 'OU.sog');
+  assert.equal(P('Periodo 1 - Tampa Bay Lightning Total de goles', ['Más de 0.5', 'Menos 0.5']), 'OU@p1:home');
+});
+
+test('Betano fútbol: remates y tiros de un jugador (1+, 2+...) no son del partido ni del equipo', () => {
+  const ctx = { sport: 'football', home: 'Heart of Midlothian FC', away: 'Borac Banja Luka' };
+  const P = (name, sels) => {
+    const r = parseMarket(name, sels.map((n, i) => ({ name: n, price: 1.3 + i })), ctx);
+    return r?.unsupported ? `NO:${r.unsupported}` : [...new Set(r.outcomes.map((o) => o.market))].join(',');
+  };
+  const plus = ['1+', '2+', '3+'];
+  // "Luka" de "Luka Juricic" coincide con "Borac Banja Luka": antes salía "remates de Borac Banja Luka".
+  for (const n of ['Luka Juricic Remates totales - Primer Tiempo', 'Claudio Braga Tiros Al Arco - Primer Tiempo', 'Jorginho Remates totales - Primer Tiempo', 'Siniša Saničanin Tiros Al Arco - Primer Tiempo'])
+    assert.equal(P(n, plus), 'NO:player', n);
+  // Los del partido y de cada equipo con 1+, 2+... (NHL) siguen leyéndose.
+  const nhl = { sport: 'ice-hockey', home: 'Tampa Bay Lightning', away: 'Boston Bruins' };
+  assert.equal(parseMarket('Total de tiros a portería', [{ name: '51+', price: 1.45 }], nhl).outcomes[0].market, 'OU.sog');
+  assert.equal(parseMarket('Boston Bruins Tiros a portería', [{ name: '23+', price: 1.4 }], nhl).outcomes[0].market, 'OU.sog:away');
+  assert.equal(P('Primer Tiempo Tiros al Arco', ['Más de 4.5', 'Menos 4.5']), 'OU.shots_on@h1');
+});

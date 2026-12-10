@@ -469,12 +469,21 @@ function parsePlayerMarket(rawName, name, selections, sport) {
 // Sin esto se leerían como el total del partido o del equipo.
 const OTHER_PLAYER_STAT = /^(.+?)\s+(?:asistencias|total de pases|pases|tackles|entradas|faltas (?:cometidas|ganadas|recibidas)|remates|tiros|disparos|atajadas|paradas|intercepciones|despejes)\b/;
 const NOT_A_NAME = /\b(total(es)?|rangos?|tiempo|primer|primera|segundo|segunda|partido|equipos?|local|visitante|mas|menos)\b/;
+const PLAYER_STAT_WORD = /\b(remates?|tiros?|disparos?|asistencias|pases|tackles|entradas|faltas|atajadas|paradas|intercepciones|despejes)\b/g;
+const NOT_NAME_WORDS = /\b(total(es)?|de|del|en|el|la|los|las|al|a|arco|porteria|puerta|esquina|corners?|libres|meta|banda|primer|primera|segundo|segunda|tiempo|mitad|periodo|partido|cometidas|ganadas|recibidas|equipos?|ambos|cada|local|visitante|1ra|2da|1er|2do)\b|[-–:/()]/g;
 function otherPlayerMarket(name, selections) {
+  // Betano: "<Jugador> Remates totales - Primer Tiempo" con 1+, 2+... Si sobra
+  // algo que no es estadística ni periodo, es el nombre de un jugador (aunque sea
+  // de una palabra, "Jorginho", o coincida con un equipo: "Luka" de "Borac Banja Luka").
+  const plus = selections.length > 0 && selections.every((s) => /^\d+\s*\+$/.test(clean(s.name || '')));
+  if (plus && name.search(PLAYER_STAT_WORD) >= 0) {
+    const rest = name.replace(PLAYER_STAT_WORD, ' ').replace(NOT_NAME_WORDS, ' ').replace(/\s+/g, ' ').trim();
+    if (rest) return true;
+  }
   if (/\b(local|visitante)\b/.test(name)) return false;
   const m = name.match(OTHER_PLAYER_STAT);
   if (m && personLike(m[1]) && !NOT_A_NAME.test(m[1])) return true;
   // Solo selecciones "N+" en un mercado de estadística de jugador.
-  const plus = selections.length > 0 && selections.every((s) => /^\d+\s*\+$/.test(clean(s.name || '')));
   return plus && /asistencias|pases|tackles|faltas (cometidas|ganadas|recibidas)|atajadas|paradas|intercepciones|despejes/.test(name);
 }
 
@@ -484,7 +493,7 @@ const unsupported = (kind) => ({ unsupported: kind, reason: UNSUPPORTED[kind] })
 
 const PLAYER = /\[jugador|jugador\]|(?<!ambos )jugadores|goleador|anotar en cualquier momento|anotador|en cualquier momento|triplete|ultimo en marcar|recibir una tarjeta|recibe una tarjeta roja|jugador que|el jugador|anota desde fuera|consigue una blanqueada|\bh2h\b|mas puntos en el partido|mas rebotes en el partido|mas asistencias en un partido|mas tiros de 3 puntos anotados|mejor anotador|jonrones|ponches|cualquiera\/o|combinados \d\+ touchdown|encuentros \(|\[ross|\[jamie/;
 const OUTRIGHT = /campeon|ganador absoluto|termina en el podio|vuelta mas rapida|termina entre|final con puntos|auto ganador|auto que hace|parada en boxes|ultimo clasificado|a clasificar|pilotos clasificados|coche de seguridad|bandera roja|primer piloto|retiro del primer|ganador de la clasificacion|primera posicion/;
-const SPECIAL = /empate o sin goles|gana o mas \d|ambas mitades (mas|menos)|goles en ambos tiempos|tarjetas? mostradas? en (ambas mitades|ambos tiempos)|tarjeta roja directa|equipo del siguiente corner(?!\W+corner 1\W*$)|proxima amonestacion(?! 1$)|primer (remate|tiro|disparo) (a|al) (porteria|puerta|arco)|primer saque de (meta|banda)|carrera a x (corners|tarjetas|goles)|recibiran tarjetas en cada mitad|forma de anotacion|forma del (primer|ultimo) punto|forma de la primera anotacion|que ocurrira primero|bocina|resultado del 1er drive|conversion exitosa|seguridad anotada|equipos especiales|cualquiera de los arqueros|ganador de la ronda|ronda de pistolas|carrera a rondas|tiempo extra \(mapa|cantidad de sets para superar|ganador de puntos \(punto|forma del triunfo|apuesta de ronda|por ko|por decision|llegara la lucha|en que minuto|ronda ganadora|especiales del partido|equipo que falla un penal|dos penales|ambos equipos ganan un penal|primer offside|primer ace|primera falta doble|carrera a 2|forma de anotacion|carrera a x puntos|carrera a \d+ puntos|resultado exacto de las rondas|total de rounds|total rounds|rondas.*(mma)|primera mitad \(mapa|primer tiempo \(mapa|segundo tiempo \(mapa|fin tiempo reg\. \(mapa|fin tiempo reg \(mapa|ganador de la primera mitad|\[local\/visitante\]/;
+const SPECIAL = /empate o sin goles|gana o mas \d|ambas mitades (mas|menos)|goles en ambos tiempos|tarjetas? mostradas? en (ambas mitades|ambos tiempos)|tarjeta roja directa|penalizaciones de 2 minutos|penalizacion(es)? mayor(es)?|equipo del siguiente corner(?!\W+corner 1\W*$)|proxima amonestacion(?! 1$)|primer (remate|tiro|disparo) (a|al) (porteria|puerta|arco)|primer saque de (meta|banda)|carrera a x (corners|tarjetas|goles)|recibiran tarjetas en cada mitad|forma de anotacion|forma del (primer|ultimo) punto|forma de la primera anotacion|que ocurrira primero|bocina|resultado del 1er drive|conversion exitosa|seguridad anotada|equipos especiales|cualquiera de los arqueros|ganador de la ronda|ronda de pistolas|carrera a rondas|tiempo extra \(mapa|cantidad de sets para superar|ganador de puntos \(punto|forma del triunfo|apuesta de ronda|por ko|por decision|llegara la lucha|en que minuto|ronda ganadora|especiales del partido|equipo que falla un penal|dos penales|ambos equipos ganan un penal|primer offside|primer ace|primera falta doble|carrera a 2|forma de anotacion|carrera a x puntos|carrera a \d+ puntos|resultado exacto de las rondas|total de rounds|total rounds|rondas.*(mma)|primera mitad \(mapa|primer tiempo \(mapa|segundo tiempo \(mapa|fin tiempo reg\. \(mapa|fin tiempo reg \(mapa|ganador de la primera mitad|\[local\/visitante\]/;
 
 // ¿Las selecciones son los dos equipos (partido) o una lista de participantes (torneo)?
 function sideLike(selections, ctx) {
@@ -526,7 +535,7 @@ function typeFromName(name, sport) {
   if (/ultimo equipo en anotar|ultimo en anotar|^ultimo gol$|ultimo equipo con tarjeta|^ultima tarjeta|^ultimo (corner|tiro de esquina)/.test(name)) return 'LAST';
   if (/tiempo con mas|tiempo con puntuacion mas alta|medio tiempo con mas|cuarto con mayor|periodo con mayor|entrada de mayor|set con la mayoria/.test(name)) return 'PMAX';
   if (/equipo con la mayor puntuacion en un cuarto|tiempo - equipo con mayor puntuacion|highest scoring inning/.test(name)) return 'MAXPER';
-  if (/gana todos|ganar todos|gana ambos tiempos|gana cada cuarto|equipo que gana ambos tiempos/.test(name)) return 'WINALL';
+  if (/gana todos|ganar todos|ganar? ambos tiempos|ganar? ambas mitades|gana cada cuarto|equipo que gana ambos tiempos/.test(name)) return 'WINALL';
   if (/gana cualquier(a)? (de los tiempos|periodo)/.test(name)) return 'WINANY';
   if (/anota en todos los periodos|anota en ambos tiempos|anotara en ambas mitades|anota en ambas mitades|al menos 1 gol en todos los periodos|gol anotado en ambos tiempos|marcador en cada cuarto/.test(name)) return 'SCOREALL';
   if (/en todos los periodos (mas de|menos)|goles anotados en cada tiempo|goles anotados en ambos tiempos/.test(name)) return 'ALLPER';
