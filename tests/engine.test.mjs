@@ -199,3 +199,26 @@ test('blend: monótono, acotado y con peso propio para jugadores', async () => {
   // Con el mercado aproximado (grupo incompleto) también se acota.
   assert.ok(blend(0.95, 0.546, 0.55, 'goals', { loose: true }) < 0.64); // antes, sin acotar: 0.674
 });
+
+test('goles esperados raros: se avisa con los valores en vez de "Invalid array length"', async () => {
+  const { scoreMatrix } = await import('../docs/js/analysis/models.js');
+  const { describeError } = await import('../docs/js/analysis/engine.js');
+  assert.throws(() => scoreMatrix(NaN, 1.2), /goles esperados no válidos \(NaN, 1.2\)/);
+  assert.throws(() => scoreMatrix(-1, -2), /no válidos/);
+  // Muy grandes: se acotan (antes la tabla de marcadores no se podía crear).
+  assert.ok(scoreMatrix(1e12, 1).length < 200);
+  try {
+    scoreMatrix(NaN, 1);
+  } catch (e) {
+    assert.match(describeError({ home: { name: 'Fulham' }, away: { name: 'Brentford' } }, e), /^Fulham vs Brentford: goles esperados no válidos \(NaN, 1\) \(models\.js:\d+\)$/);
+  }
+});
+
+test('un partido anterior sin marcador ("-") no rompe el análisis', () => {
+  const lastWith = (pairs) => pairs.map(([gf, ga], i) => ({ start: Date.parse('2026-09-20T12:00:00Z') - i * 7 * 864e5, home: i % 2 === 0, gf, ga, r: 'D' }));
+  const d = { ...details, lastHome: lastWith([[2, 1], [NaN, NaN], [1, 1], ['3', '0'], [0, 2]]), lastAway: lastWith([[1, 0], [2, 2], [null, null], [0, 1]]) };
+  const { model, candidates } = analyzeEvent(ev, d, offers(), {});
+  assert.equal(model.form.home.n, 4); // el de NaN se descarta; el de texto "3"-"0" cuenta
+  assert.equal(model.form.away.n, 3);
+  assert.ok(candidates.length > 0 && candidates.every((c) => Number.isFinite(c.p)));
+});

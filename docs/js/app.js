@@ -342,7 +342,13 @@ async function runAnalysis(methods) {
       await app.saveAnalyses(Object.values(results));
     }
   } catch (e) {
-    toast(`El análisis falló: ${e.message}`, 7000);
+    // Dónde falló (archivo y línea), para poder corregirlo con una captura del aviso.
+    const at = String(e?.stack || '')
+      .split('\n')
+      .map((l) => l.match(/([\w-]+\.js):(\d+)/))
+      .find(Boolean);
+    console.error(e);
+    toast(`El análisis falló: ${e.message}${at ? ` (${at[1]}:${at[2]})` : ''}`, 12000);
   } finally {
     idle();
   }

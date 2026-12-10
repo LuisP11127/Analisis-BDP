@@ -63,7 +63,11 @@ export function calibrateExpected(sport, cfg, expected, targets) {
     const prior = expected ? [expected.home, expected.away] : PRIOR_GOALS[sport] || [1.4, 1.1];
     const dixonColes = sport === 'football';
     const share = cfg.neutral ? 0.5 : 0.53;
-    const loss = ([a, b]) => {
+    // Entre 0.02 y 60 goles por equipo: una línea fuera de lo normal no lleva el ajuste al infinito.
+    const lim = (x) => clamp(x, Math.log(0.02), Math.log(60));
+    const loss = ([a0, b0]) => {
+      const a = lim(a0);
+      const b = lim(b0);
       const lh = Math.exp(a);
       const la = Math.exp(b);
       const o = scoreOutcomes(scoreMatrix(lh, la, { dixonColes }));
@@ -80,7 +84,7 @@ export function calibrateExpected(sport, cfg, expected, targets) {
       if (!hasTotal) s += 4 * (Math.log(lh + la) - Math.log(prior[0] + prior[1])) ** 2;
       return s;
     };
-    const [a, b] = minimize(loss, [Math.log(prior[0]), Math.log(prior[1])], [0.15, 0.15]);
+    const [a, b] = minimize(loss, [Math.log(prior[0]), Math.log(prior[1])], [0.15, 0.15]).map(lim);
     const lh = Math.exp(a);
     const la = Math.exp(b);
     return { ...(expected || {}), home: lh, away: la, total: lh + la, sdTotal: Math.sqrt(lh + la), margin: lh - la, sdMargin: Math.sqrt(lh + la), calibrated: true };
@@ -115,6 +119,8 @@ export function calibrateExpected(sport, cfg, expected, targets) {
 
 // Binomial negativa (k = dispersión; sin k, Poisson) hasta `max`.
 function nbPmf(mean, k, max) {
+  if (!(mean >= 0) || !Number.isFinite(mean)) mean = 0;
+  max = Number.isFinite(max) ? Math.min(Math.max(0, Math.floor(max)), 3000) : 0;
   const p = new Array(max + 1).fill(0);
   if (!k || k > 200) {
     p[0] = Math.exp(-mean);
@@ -163,7 +169,9 @@ export function fitStatMeans(priors, pMarket) {
       if ((spec.t === 'OU' || spec.t === 'HCP') && !(Math.abs((l % 1) - 0.5) < 1e-9 || Math.abs((l % 1) + 0.5) < 1e-9)) continue;
       if (p > 0.02 && p < 0.98) targets.push({ spec, sel, line: l, p });
     }
-    if (!targets.length) {
+    // Sin cuotas o con promedios de cientos (pases): se dejan los de los equipos
+    // (la cuenta exacta con cientos de valores por equipo tardaría demasiado).
+    if (!targets.length || !(prior.h > 0 && prior.a > 0 && prior.h + prior.a <= 150)) {
       out[name] = prior;
       continue;
     }

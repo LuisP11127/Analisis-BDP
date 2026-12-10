@@ -227,6 +227,13 @@ function renderMethod(root, app, a) {
       a.skipped ? ` · ${a.skipped} omitidos (ya empezaron)` : '',
     ),
     h('div', { class: 'row' }, ['sofascore', 'flashscore', 'apuestatotal', 'betano', 'understat', 'jugadores', 'simulacion', ...(a.method === 'red_neuronal' ? ['noticias'] : [])].map((id) => sourceChip(id, a.sources[id]))),
+    // Partidos que no se pudieron calcular (se saltaron; el resto del análisis sigue).
+    ...[
+      [a.sources.errores, 'no se pudieron calcular'],
+      [a.sources.cuotasConError, 'sin cuotas por un error al leerlas'],
+    ]
+      .filter(([s]) => s)
+      .map(([s, what]) => h('div', { class: 'row note warn' }, `⚠ ${s.events} ${s.events === 1 ? 'partido' : 'partidos'} ${what}: ${s.error}`)),
     a.method === 'red_neuronal'
       ? h(
           'div',
