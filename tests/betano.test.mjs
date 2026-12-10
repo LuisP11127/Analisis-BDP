@@ -65,3 +65,37 @@ test('Betano: partidos reales de su API se leen con sus líneas', async () => {
   assert.ok(goals.some((o) => o.market === 'OU' && o.sel === 'over' && o.line === 3.5 && o.price === 2.37), JSON.stringify(goals));
   assert.ok(goals.some((o) => o.market === 'OU' && o.sel === 'under' && o.line === 3.5 && o.price === 1.6));
 });
+
+// Partido NBA de la pestaña «Todo» (bt=6), compactado: el hándicap y el total
+// vienen en tabla (una fila por línea, sin "selections" en el mercado).
+test('Betano: partido NBA con todas sus líneas (pestaña «Todo», mercados en tabla)', async () => {
+  const fs = await import('node:fs');
+  const { toOdds, allTabOf, selectionsOf } = await import('../extension/sources/betano.js');
+  const { offersFromBetano, marketProbabilities } = await import('../docs/js/analysis/markets.js');
+  const j = JSON.parse(fs.readFileSync(new URL('./fixtures/betano/partido-nba.json', import.meta.url), 'utf8'));
+  assert.equal(allTabOf({ data: { nonBetBuilderTabs: j.tabs } })?.id, '6');
+  assert.equal(allTabOf({ data: {} }), null);
+  // Formato real de la API: tableLayout.rows[].groupSelections[].selections[].
+  const table = { selections: [], tableLayout: { rows: [{ title: '213.5', groupSelections: [{ selections: [{ name: 'Más de', price: 1.9 }, { name: 'Menos', price: 1.9 }] }] }] } };
+  assert.deepEqual(selectionsOf(table).map((s) => s.handicap), [213.5, 213.5]);
+
+  // Un mercado repetido (sale en varias secciones) se cuenta una vez.
+  const item = toOdds({ ...j.event, markets: [...j.markets, j.markets[1]] }, 'https://www.betano.pe/');
+  assert.equal(item.markets.length, j.markets.length);
+  assert.equal(item.url, 'https://www.betano.pe/cuotas-de-partido/washington-wizards-indiana-pacers/96529970/');
+  const offers = offersFromBetano(item.markets, item, { sport: 'basketball', home: item.home, away: item.away });
+  const lines = (market) => new Set(offers.filter((o) => o.market === market).map((o) => o.line)).size;
+  assert.equal(lines('HCP'), 40);
+  assert.equal(lines('OU'), 40);
+  assert.equal(lines('OU:home'), 25);
+  assert.equal(lines('OU:away'), 25);
+  const has = (market, sel, line, price) => offers.some((o) => o.market === market && o.sel === sel && o.line === line && o.price === price);
+  assert.ok(has('HCP', 'home', 5.5, 1.9) && has('HCP', 'away', 5.5, 1.91));
+  assert.ok(has('HCP', 'home', -15.5, 7.3) && has('HCP', 'away', -15.5, 1.05));
+  assert.ok(has('OU', 'over', 232.5, 1.88) && has('OU', 'under', 232.5, 1.93));
+  assert.ok(has('OU.threes:home', 'over', 12.5, 1.72) && has('1X2@reg', 'draw', null, 11.5));
+  // Cada línea forma su propio grupo (probabilidad sin margen).
+  const p = marketProbabilities(offers);
+  assert.equal([...p.keys()].filter((k) => k.startsWith('HCP|')).length, 80);
+  assert.ok(Math.abs(p.get('OU|over|232.5') - 0.507) < 0.01);
+});
