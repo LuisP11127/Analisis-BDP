@@ -196,10 +196,10 @@ const STATS = [
   [/tarjetas? rojas?/, 'reds'],
   [/tarjeta|amonestacion/, 'cards'],
   [/corner|corneres|tiros? de esquina/, 'corners'],
-  [/tiros al arco|remates a puerta|tiros a puerta/, 'shots_on'],
+  [/tiros al arco|remates a puerta|tiros a puerta|disparos a puerta|disparos a gol|disparos al arco/, 'shots_on'],
   [/tiros a porteria/, 'sog'],
-  [/remates totales|tiros totales/, 'shots'],
-  [/faltas cometidas|\bfaltas\b/, 'fouls'],
+  [/remates totales|tiros totales|disparos totales|total de disparos|\bdisparos\b/, 'shots'],
+  [/faltas cometidas|\bfaltas\b|\bfouls\b/, 'fouls'],
   [/offside|fueras? de juego/, 'offsides'],
   [/saques de meta|saques de puerta/, 'goalkicks'],
   [/saques de banda/, 'throwins'],
@@ -470,7 +470,7 @@ const unsupported = (kind) => ({ unsupported: kind, reason: UNSUPPORTED[kind] })
 
 const PLAYER = /\[jugador|jugador\]|(?<!ambos )jugadores|goleador|anotar en cualquier momento|anotador|en cualquier momento|triplete|ultimo en marcar|recibir una tarjeta|recibe una tarjeta roja|jugador que|el jugador|anota desde fuera|consigue una blanqueada|\bh2h\b|mas puntos en el partido|mas rebotes en el partido|mas asistencias en un partido|mas tiros de 3 puntos anotados|mejor anotador|jonrones|ponches|cualquiera\/o|combinados \d\+ touchdown|encuentros \(|\[ross|\[jamie/;
 const OUTRIGHT = /campeon|ganador absoluto|termina en el podio|vuelta mas rapida|termina entre|final con puntos|auto ganador|auto que hace|parada en boxes|ultimo clasificado|a clasificar|pilotos clasificados|coche de seguridad|bandera roja|primer piloto|retiro del primer|ganador de la clasificacion|primera posicion/;
-const SPECIAL = /forma de anotacion|forma del (primer|ultimo) punto|forma de la primera anotacion|que ocurrira primero|bocina|resultado del 1er drive|conversion exitosa|seguridad anotada|equipos especiales|cualquiera de los arqueros|ganador de la ronda|ronda de pistolas|carrera a rondas|tiempo extra \(mapa|cantidad de sets para superar|ganador de puntos \(punto|forma del triunfo|apuesta de ronda|por ko|por decision|llegara la lucha|en que minuto|ronda ganadora|especiales del partido|equipo que falla un penal|dos penales|ambos equipos ganan un penal|primer offside|primer ace|primera falta doble|carrera a 2|forma de anotacion|carrera a x puntos|carrera a \d+ puntos|resultado exacto de las rondas|total de rounds|total rounds|rondas.*(mma)|primera mitad \(mapa|primer tiempo \(mapa|segundo tiempo \(mapa|fin tiempo reg\. \(mapa|fin tiempo reg \(mapa|ganador de la primera mitad|\[local\/visitante\]/;
+const SPECIAL = /empate o sin goles|gana o mas \d|ambas mitades (mas|menos)|goles en ambos tiempos|tarjetas mostradas en ambas mitades|recibiran tarjetas en cada mitad|forma de anotacion|forma del (primer|ultimo) punto|forma de la primera anotacion|que ocurrira primero|bocina|resultado del 1er drive|conversion exitosa|seguridad anotada|equipos especiales|cualquiera de los arqueros|ganador de la ronda|ronda de pistolas|carrera a rondas|tiempo extra \(mapa|cantidad de sets para superar|ganador de puntos \(punto|forma del triunfo|apuesta de ronda|por ko|por decision|llegara la lucha|en que minuto|ronda ganadora|especiales del partido|equipo que falla un penal|dos penales|ambos equipos ganan un penal|primer offside|primer ace|primera falta doble|carrera a 2|forma de anotacion|carrera a x puntos|carrera a \d+ puntos|resultado exacto de las rondas|total de rounds|total rounds|rondas.*(mma)|primera mitad \(mapa|primer tiempo \(mapa|segundo tiempo \(mapa|fin tiempo reg\. \(mapa|fin tiempo reg \(mapa|ganador de la primera mitad|\[local\/visitante\]/;
 
 // ¿Las selecciones son los dos equipos (partido) o una lista de participantes (torneo)?
 function sideLike(selections, ctx) {
@@ -489,7 +489,7 @@ function typeFromName(name, sport) {
   if (/ambos equipos anotan en el primer tiempo\s*\/\s*segundo tiempo/.test(name)) return 'BTTSHALVES';
   if (/ambos equipos anotan o mas/.test(name)) return 'BTTSOVER';
   if (/curso del juego/.test(name)) return 'COURSE';
-  if (/porteria a cero/.test(name)) return 'CLEANSHEET';
+  if (/porteria (a|en) cero/.test(name)) return 'CLEANSHEET';
   if (/ganara sin recibir/.test(name)) return 'CLEAN';
   if (/set termina 6:0 o 0:6|set termina 6 0 o 0 6/.test(name)) return 'ANYSET';
   if (/puntuacion luego de (\d) juegos/.test(name)) return 'GSEQ';
@@ -508,13 +508,13 @@ function typeFromName(name, sport) {
   if (/ambos (equipos )?(anotan|marcan)|ambos equipos reciben|ambos jugadores ganan un set/.test(name)) return 'BTTS';
   if (/primer equipo en anotar \d goles|carrera a \d|carrera a x/.test(name)) return 'RACE';
   if (/(gol|tarjeta|anotacion|carrera).*(antes|despues|luego) del? (minuto )?\d|primer gol antes|gol anotado despues|gol anotado entre/.test(name) && !/hora del|proximo gol antes/.test(name)) return 'WINDOW';
-  if (/proximo gol|primer equipo en anotar|primer break|proximo equipo en recibir la tarjeta roja|^primer gol$/.test(name)) return 'FIRST';
-  if (/ultimo equipo en anotar|ultimo en anotar|^ultimo gol$|ultimo equipo con tarjeta/.test(name)) return 'LAST';
+  if (/proximo gol|primer equipo en anotar|primer break|proximo equipo en recibir la tarjeta roja|\bprimer gol$|^primer (corner|tiro de esquina)$|^primera tarjeta$/.test(name)) return 'FIRST';
+  if (/ultimo equipo en anotar|ultimo en anotar|^ultimo gol$|ultimo equipo con tarjeta|^ultima tarjeta|^ultimo (corner|tiro de esquina)/.test(name)) return 'LAST';
   if (/tiempo con mas|tiempo con puntuacion mas alta|medio tiempo con mas|cuarto con mayor|periodo con mayor|entrada de mayor|set con la mayoria/.test(name)) return 'PMAX';
   if (/equipo con la mayor puntuacion en un cuarto|tiempo - equipo con mayor puntuacion|highest scoring inning/.test(name)) return 'MAXPER';
   if (/gana todos|ganar todos|gana ambos tiempos|gana cada cuarto|equipo que gana ambos tiempos/.test(name)) return 'WINALL';
   if (/gana cualquier(a)? (de los tiempos|periodo)/.test(name)) return 'WINANY';
-  if (/anota en todos los periodos|anota en ambos tiempos|al menos 1 gol en todos los periodos|gol anotado en ambos tiempos|marcador en cada cuarto/.test(name)) return 'SCOREALL';
+  if (/anota en todos los periodos|anota en ambos tiempos|anotara en ambas mitades|anota en ambas mitades|al menos 1 gol en todos los periodos|gol anotado en ambos tiempos|marcador en cada cuarto/.test(name)) return 'SCOREALL';
   if (/en todos los periodos (mas de|menos)|goles anotados en cada tiempo|goles anotados en ambos tiempos/.test(name)) return 'ALLPER';
   if (/gana a cero/.test(name)) return 'CLEAN';
   if (/gana luego de ir perdiendo/.test(name)) return 'COMEBACK';
