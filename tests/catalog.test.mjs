@@ -230,3 +230,16 @@ test('Betano NCAA: «Ganar ambas mitades» no es el ganador del partido', () => 
   const r = parseMarket('Ganar ambas mitades', [{ name: 'Fordham Rams', price: 1.7 }, { name: 'Ninguno', price: 2.15 }, { name: 'Bryant Bulldogs', price: 27 }], { sport: 'basketball', home: 'Fordham Rams', away: 'Bryant Bulldogs' });
   assert.deepEqual(r.outcomes.map((o) => `${o.spec.t}@${o.spec.scope}:${o.spec.team} ${o.sel}`), ['WINALL@halves:home yes', 'WINALL@halves:null no', 'WINALL@halves:away yes']);
 });
+
+test('Betano NHL: penalizaciones no se leen como goles', () => {
+  const ctx = { sport: 'ice-hockey', home: 'Tampa Bay Lightning', away: 'Boston Bruins' };
+  const P = (name, sels) => {
+    const r = parseMarket(name, sels.map((n, i) => ({ name: n, price: 1.4 + i / 2 })), ctx);
+    return r?.unsupported ? `NO:${r.unsupported}` : [...new Set(r.outcomes.map((o) => o.market))].join(',');
+  };
+  assert.equal(P('Penalización mayor', ['1+', '3+']), 'NO:special');
+  assert.equal(P('Total de penalizaciones de 2 minutos', ['8+', '9+', '10+']), 'NO:special');
+  assert.equal(P('Tampa Bay Lightning - Total de penalizaciones de 2 minutos', ['3+', '4+']), 'NO:special');
+  assert.equal(P('Total de tiros a portería', ['51+', '54+']), 'OU.sog');
+  assert.equal(P('Periodo 1 - Tampa Bay Lightning Total de goles', ['Más de 0.5', 'Menos 0.5']), 'OU@p1:home');
+});
