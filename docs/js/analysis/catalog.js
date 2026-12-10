@@ -469,12 +469,21 @@ function parsePlayerMarket(rawName, name, selections, sport) {
 // Sin esto se leerían como el total del partido o del equipo.
 const OTHER_PLAYER_STAT = /^(.+?)\s+(?:asistencias|total de pases|pases|tackles|entradas|faltas (?:cometidas|ganadas|recibidas)|remates|tiros|disparos|atajadas|paradas|intercepciones|despejes)\b/;
 const NOT_A_NAME = /\b(total(es)?|rangos?|tiempo|primer|primera|segundo|segunda|partido|equipos?|local|visitante|mas|menos)\b/;
+const PLAYER_STAT_WORD = /\b(remates?|tiros?|disparos?|asistencias|pases|tackles|entradas|faltas|atajadas|paradas|intercepciones|despejes)\b/g;
+const NOT_NAME_WORDS = /\b(total(es)?|de|del|en|el|la|los|las|al|a|arco|porteria|puerta|esquina|corners?|libres|meta|banda|primer|primera|segundo|segunda|tiempo|mitad|periodo|partido|cometidas|ganadas|recibidas|equipos?|ambos|cada|local|visitante|1ra|2da|1er|2do)\b|[-–:/()]/g;
 function otherPlayerMarket(name, selections) {
+  // Betano: "<Jugador> Remates totales - Primer Tiempo" con 1+, 2+... Si sobra
+  // algo que no es estadística ni periodo, es el nombre de un jugador (aunque sea
+  // de una palabra, "Jorginho", o coincida con un equipo: "Luka" de "Borac Banja Luka").
+  const plus = selections.length > 0 && selections.every((s) => /^\d+\s*\+$/.test(clean(s.name || '')));
+  if (plus && name.search(PLAYER_STAT_WORD) >= 0) {
+    const rest = name.replace(PLAYER_STAT_WORD, ' ').replace(NOT_NAME_WORDS, ' ').replace(/\s+/g, ' ').trim();
+    if (rest) return true;
+  }
   if (/\b(local|visitante)\b/.test(name)) return false;
   const m = name.match(OTHER_PLAYER_STAT);
   if (m && personLike(m[1]) && !NOT_A_NAME.test(m[1])) return true;
   // Solo selecciones "N+" en un mercado de estadística de jugador.
-  const plus = selections.length > 0 && selections.every((s) => /^\d+\s*\+$/.test(clean(s.name || '')));
   return plus && /asistencias|pases|tackles|faltas (cometidas|ganadas|recibidas)|atajadas|paradas|intercepciones|despejes/.test(name);
 }
 
