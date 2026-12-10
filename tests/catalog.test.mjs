@@ -202,3 +202,26 @@ test('Apuesta Total: tiros, faltas, primero/último y combinados raros', () => {
   for (const n of ['Empate o sin goles', 'Ambas mitades menos de 1.5', 'Tarjetas mostradas en ambas mitades']) assert.equal(P(n, yn), 'NO:special', n);
   assert.equal(P('Equipo gana o más 2.5', [['Udinese', 3]]), 'NO:special');
 });
+
+test('Betano fútbol: jugadores, «primeros» y carreras sin datos no se leen como totales', () => {
+  const ctx = { sport: 'football', home: 'Fulham', away: 'Brentford FC' };
+  const P = (name, sels) => {
+    const r = parseMarket(name, sels.map((n, i) => ({ name: n, price: 1.5 + i / 10 })), ctx);
+    return r?.unsupported ? `NO:${r.unsupported}` : [...new Set(r.outcomes.map((o) => o.market))].join(',');
+  };
+  const plus = ['1+', '2+', '3+'];
+  for (const n of ['Alex Iwobi Asistencias totales', 'Sepp van den Berg Total de pases', 'Manuel Ángel Tackles totales', 'El Hadji Malick Diouf Faltas cometidas', 'Rodri Faltas ganadas'])
+    assert.equal(P(n, plus), 'NO:player', n);
+  // Los del partido y de cada equipo siguen leyéndose.
+  const ou = ['Más de 11.5', 'Menos 11.5'];
+  assert.equal(P('Total de Faltas Cometidas', ou), 'OU.fouls');
+  assert.equal(P('Brentford FC Total de Faltas Cometidas', ou), 'OU.fouls:away');
+  assert.equal(P('Fulham Tackles totales', ou), 'OU.tackles:home');
+  assert.equal(P('Rangos de Tiros al Arco', ['0', '1-3', '4-6', '7+']), 'CNT.shots_on');
+  const teams = ['Fulham', 'Brentford FC'];
+  for (const n of ['Primer Remate a portería', 'Primer Saque de meta', 'Primer Saque de banda', 'Primer Offside']) assert.equal(P(n, teams), 'NO:special', n);
+  assert.equal(P('Equipo que Recibe la Próxima Amonestación 1', ['Fulham', 'Sin Amonestaciones', 'Brentford FC']), 'FIRST.cards');
+  assert.equal(P('Equipo que Recibe la Próxima Amonestación 2', ['Fulham', 'Sin Amonestaciones', 'Brentford FC']), 'NO:special');
+  assert.equal(P('Carrera a X córners', ['Fulham a 3', 'Brentford FC a 3', 'Ninguno a 3', 'Fulham a 5']), 'NO:special');
+  assert.equal(P('Carrera a X Tarjetas', ['Fulham a 2', 'Brentford FC a 2', 'Ninguno a 2']), 'NO:special');
+});
