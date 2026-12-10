@@ -222,3 +222,17 @@ test('un partido anterior sin marcador ("-") no rompe el análisis', () => {
   assert.equal(model.form.away.n, 3);
   assert.ok(candidates.length > 0 && candidates.every((c) => Number.isFinite(c.p)));
 });
+
+test('cuotas que no cuadran: se toma la más baja o no se apuesta', async () => {
+  const { bestPrice } = await import('../docs/js/analysis/engine.js');
+  // Betano paga 1.70 lo que Apuesta Total paga 1.08: casi seguro un mercado mal leído.
+  assert.deepEqual(bestPrice({ apuestatotal: 1.08, betano: 1.7 }), { source: 'apuestatotal', price: 1.08 });
+  assert.deepEqual(bestPrice({ apuestatotal: 1.4, betano: 1.47 }), { source: 'betano', price: 1.47 });
+  assert.deepEqual(bestPrice({ betano: 1.47 }), { source: 'betano', price: 1.47 });
+  // Las dos casas dicen cosas muy distintas del mismo mercado: no sale como candidato.
+  const b = (sel, price) => ({ source: 'betano', market: '1X2', sel, line: null, price, group: 'betano|Resultado|' });
+  const conflict = [...offers(), b('home', 3.1), b('draw', 3.3), b('away', 2.3)];
+  const keys = analyzeEvent(ev, details, conflict, {}).candidates.map((c) => c.key);
+  assert.ok(!keys.includes('1X2|home|') && !keys.includes('1X2|away|'), keys.join(' '));
+  assert.ok(analyzeEvent(ev, details, offers(), {}).candidates.some((c) => c.key === '1X2|home|'));
+});
