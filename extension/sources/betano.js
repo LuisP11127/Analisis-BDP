@@ -93,7 +93,11 @@ export function toOdds(e, page) {
         selections: selectionsOf(m)
           .map((s) => ({ name: s.name || s.fullName || '', price: priceOf(s), ...(Number.isFinite(Number(s.handicap)) && Number(s.handicap) !== 0 ? { line: Number(s.handicap) } : {}) }))
           .filter((s) => s.price > 1),
-      })),
+      }))
+      // Una misma selección dos veces = tabla de varias columnas sin título
+      // (p. ej. "Fulham Total de goles" con la columna de cada equipo): no se
+      // sabe a quién es cada precio, así que el mercado se deja fuera.
+      .filter((m) => new Set(m.selections.map((x) => `${x.name}|${x.line ?? ''}`)).size === m.selections.length),
   };
 }
 

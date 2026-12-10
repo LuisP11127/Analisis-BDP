@@ -99,3 +99,37 @@ test('Betano: partido NBA con todas sus líneas (pestaña «Todo», mercados en 
   assert.equal([...p.keys()].filter((k) => k.startsWith('HCP|')).length, 80);
   assert.ok(Math.abs(p.get('OU|over|232.5') - 0.507) < 0.01);
 });
+
+// Partido de fútbol de la pestaña «Todo» (bt=13), 77 de sus mercados: goles,
+// córners, tarjetas y hándicaps con todas sus líneas.
+test('Betano: partido de fútbol con todas sus líneas (pestaña «Todo»)', async () => {
+  const fs = await import('node:fs');
+  const { toOdds, allTabOf } = await import('../extension/sources/betano.js');
+  const { offersFromBetano } = await import('../docs/js/analysis/markets.js');
+  const j = JSON.parse(fs.readFileSync(new URL('./fixtures/betano/partido-futbol.json', import.meta.url), 'utf8'));
+  assert.equal(allTabOf({ data: { nonBetBuilderTabs: j.tabs } })?.id, '13');
+  const item = toOdds({ ...j.event, markets: j.markets }, 'https://www.betano.pe/');
+  // "Fulham Total de goles" es una tabla con la columna de cada equipo sin título: se deja fuera.
+  assert.equal(item.markets.length, j.markets.length - 1);
+  assert.ok(!item.markets.some((m) => m.name === 'Fulham Total de goles'));
+  const stats = {};
+  const offers = offersFromBetano(item.markets, item, { sport: 'football', home: item.home, away: item.away }, false, stats);
+  const lines = (market) => [...new Set(offers.filter((o) => o.market === market).map((o) => o.line))].sort((a, b) => a - b);
+  assert.deepEqual(lines('OU'), [0.5, 1.5, 2, 2.5, 3, 3.5, 4.5, 5.5, 6.5]); // normal y asiático
+  assert.equal(lines('OU.corners').length, 16); // 4.5 a 18.5 y el asiático 10
+  assert.deepEqual(lines('OU.cards'), [2.5, 3.5, 4, 4.5, 5.5, 6.5]);
+  assert.deepEqual(lines('OU.corners:home'), [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5]);
+  assert.deepEqual(lines('HCP'), [-0.5, 0, 0.5, 1]);
+  assert.deepEqual(lines('HCP3'), [-2, -1, 1, 2, 3]);
+  const has = (market, sel, line, price) => offers.some((o) => o.market === market && o.sel === sel && o.line === line && o.price === price);
+  assert.ok(has('OU', 'over', 2.5, 1.75) && has('OU', 'under', 2.5, 2.1));
+  assert.ok(has('HCP', 'home', 0, 2.18) && has('HCP', 'away', 0, 1.72) && has('HCP', 'away', 1, 3.6));
+  assert.ok(has('HCP3', 'home', -2, 14) && has('HCP3', 'draw', -2, 7.9) && has('HCP3', 'away', -2, 1.13));
+  assert.ok(has('HCP3@h1', 'away', -1, 1.31) && has('OU.cards@h1', 'over', 0.5, 1.3));
+  assert.ok(has('FIRST.corners', 'home', null, 1.9) && has('BTTS.cards', 'yes', null, 1.21));
+  // "Total de goles" con rangos 0-2, 0-3... no es el marcador exacto.
+  assert.ok(has('CNT', '0-2', null, 2.1) && !offers.some((o) => o.market === 'CS'));
+  // "Tarjeta mostrada en ambos tiempos" y "Tarjeta Roja Directa" no son Más/Menos de tarjetas.
+  assert.ok(!has('OU.cards', 'over', 0.5, 1.42) && !has('OU.reds', 'over', 0.5, 7.3));
+  assert.ok(stats.ok >= 70, JSON.stringify(stats));
+});

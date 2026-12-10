@@ -470,7 +470,7 @@ const unsupported = (kind) => ({ unsupported: kind, reason: UNSUPPORTED[kind] })
 
 const PLAYER = /\[jugador|jugador\]|(?<!ambos )jugadores|goleador|anotar en cualquier momento|anotador|en cualquier momento|triplete|ultimo en marcar|recibir una tarjeta|recibe una tarjeta roja|jugador que|el jugador|anota desde fuera|consigue una blanqueada|\bh2h\b|mas puntos en el partido|mas rebotes en el partido|mas asistencias en un partido|mas tiros de 3 puntos anotados|mejor anotador|jonrones|ponches|cualquiera\/o|combinados \d\+ touchdown|encuentros \(|\[ross|\[jamie/;
 const OUTRIGHT = /campeon|ganador absoluto|termina en el podio|vuelta mas rapida|termina entre|final con puntos|auto ganador|auto que hace|parada en boxes|ultimo clasificado|a clasificar|pilotos clasificados|coche de seguridad|bandera roja|primer piloto|retiro del primer|ganador de la clasificacion|primera posicion/;
-const SPECIAL = /empate o sin goles|gana o mas \d|ambas mitades (mas|menos)|goles en ambos tiempos|tarjetas mostradas en ambas mitades|recibiran tarjetas en cada mitad|forma de anotacion|forma del (primer|ultimo) punto|forma de la primera anotacion|que ocurrira primero|bocina|resultado del 1er drive|conversion exitosa|seguridad anotada|equipos especiales|cualquiera de los arqueros|ganador de la ronda|ronda de pistolas|carrera a rondas|tiempo extra \(mapa|cantidad de sets para superar|ganador de puntos \(punto|forma del triunfo|apuesta de ronda|por ko|por decision|llegara la lucha|en que minuto|ronda ganadora|especiales del partido|equipo que falla un penal|dos penales|ambos equipos ganan un penal|primer offside|primer ace|primera falta doble|carrera a 2|forma de anotacion|carrera a x puntos|carrera a \d+ puntos|resultado exacto de las rondas|total de rounds|total rounds|rondas.*(mma)|primera mitad \(mapa|primer tiempo \(mapa|segundo tiempo \(mapa|fin tiempo reg\. \(mapa|fin tiempo reg \(mapa|ganador de la primera mitad|\[local\/visitante\]/;
+const SPECIAL = /empate o sin goles|gana o mas \d|ambas mitades (mas|menos)|goles en ambos tiempos|tarjetas? mostradas? en (ambas mitades|ambos tiempos)|tarjeta roja directa|equipo del siguiente corner(?!\W+corner 1\W*$)|recibiran tarjetas en cada mitad|forma de anotacion|forma del (primer|ultimo) punto|forma de la primera anotacion|que ocurrira primero|bocina|resultado del 1er drive|conversion exitosa|seguridad anotada|equipos especiales|cualquiera de los arqueros|ganador de la ronda|ronda de pistolas|carrera a rondas|tiempo extra \(mapa|cantidad de sets para superar|ganador de puntos \(punto|forma del triunfo|apuesta de ronda|por ko|por decision|llegara la lucha|en que minuto|ronda ganadora|especiales del partido|equipo que falla un penal|dos penales|ambos equipos ganan un penal|primer offside|primer ace|primera falta doble|carrera a 2|forma de anotacion|carrera a x puntos|carrera a \d+ puntos|resultado exacto de las rondas|total de rounds|total rounds|rondas.*(mma)|primera mitad \(mapa|primer tiempo \(mapa|segundo tiempo \(mapa|fin tiempo reg\. \(mapa|fin tiempo reg \(mapa|ganador de la primera mitad|\[local\/visitante\]/;
 
 // ¿Las selecciones son los dos equipos (partido) o una lista de participantes (torneo)?
 function sideLike(selections, ctx) {
@@ -508,7 +508,7 @@ function typeFromName(name, sport) {
   if (/ambos (equipos )?(anotan|marcan)|ambos equipos reciben|ambos jugadores ganan un set/.test(name)) return 'BTTS';
   if (/primer equipo en anotar \d goles|carrera a \d|carrera a x/.test(name)) return 'RACE';
   if (/(gol|tarjeta|anotacion|carrera).*(antes|despues|luego) del? (minuto )?\d|primer gol antes|gol anotado despues|gol anotado entre/.test(name) && !/hora del|proximo gol antes/.test(name)) return 'WINDOW';
-  if (/proximo gol|primer equipo en anotar|primer break|proximo equipo en recibir la tarjeta roja|\bprimer gol$|^primer (corner|tiro de esquina)$|^primera tarjeta$/.test(name)) return 'FIRST';
+  if (/proximo gol|primer equipo en anotar|primer break|proximo equipo en recibir la tarjeta roja|\bprimer gol$|^primer (corner|tiro de esquina)$|^primera tarjeta$|^equipo del siguiente corner\W+corner 1\W*$/.test(name)) return 'FIRST';
   if (/ultimo equipo en anotar|ultimo en anotar|^ultimo gol$|ultimo equipo con tarjeta|^ultima tarjeta|^ultimo (corner|tiro de esquina)/.test(name)) return 'LAST';
   if (/tiempo con mas|tiempo con puntuacion mas alta|medio tiempo con mas|cuarto con mayor|periodo con mayor|entrada de mayor|set con la mayoria/.test(name)) return 'PMAX';
   if (/equipo con la mayor puntuacion en un cuarto|tiempo - equipo con mayor puntuacion|highest scoring inning/.test(name)) return 'MAXPER';
@@ -557,7 +557,9 @@ export function parseMarket(rawName, selections = [], ctx = {}) {
     else if (sels.every((s) => yesNo(s.text))) type = 'YN';
     else if (sels.every((s) => dcOf(s.text))) type = 'DC';
     else if (sels.every((s) => sideOf(s.text))) type = 'SIDE';
-    else if (sels.every((s) => /^\d+(\s*-\s*\d+|\s*\+)?$/.test(clean(s.text))) && sels.some((s) => /^\d+(\s*\+)?$/.test(clean(s.text)))) type = 'CNT';
+    // Rangos ("0-1", "2-3", "4+"): con un número suelto o con "total" en el
+    // título (Betano: "Total de goles" con 0-2, 0-3, 1-2...; no es el marcador).
+    else if (sels.every((s) => /^\d+(\s*-\s*\d+|\s*\+)?$/.test(clean(s.text))) && (sels.some((s) => /^\d+(\s*\+)?$/.test(clean(s.text))) || /^(\S+ )*total de (goles|puntos|corners|tarjetas)\b/.test(name))) type = 'CNT';
     else if (sels.every((s) => scoreOf(s.text))) type = 'CS';
     else return unsupported('unknown');
   }
