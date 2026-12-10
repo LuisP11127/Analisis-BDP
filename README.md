@@ -103,8 +103,8 @@ resultados. Funciona en el **celular y en la PC**:
 Los niveles, el **rango opcional de cuotas** (1.35 a 1.75 por defecto, activable
 o desactivable), la exclusión de mercados con apuesta nula, las cuotas objetivo
 de las combinadas, **qué tipos de mercado pueden salir como pick** (principales,
-periodos, estadísticas, marcador, combinados, otros, jugadores), si se abre la
-página de cada partido en Betano y el token de GitHub se cambian en
+periodos, estadísticas, marcador, combinados, otros, jugadores), si se piden
+todos los mercados de cada partido a Betano y el token de GitHub se cambian en
 **⚙ Ajustes**.
 
 ## Cómo se usa

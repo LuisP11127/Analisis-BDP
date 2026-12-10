@@ -39,9 +39,37 @@ const apiCandidates = (sport) => [
 
 const priceOf = (s) => Number(s.price ?? s.odds ?? s.decimalOdds);
 
-function isEvent(o) {
-  return Array.isArray(o.markets) && o.markets.some((m) => Array.isArray(m?.selections) && m.selections.some((s) => priceOf(s) > 1));
+// Selecciones de un mercado. Los mercados en tabla (tableLayout: Hándicap y
+// Total de Puntos de la NBA, Hándicap 1x2 del fútbol...) traen "selections"
+// vacío y una fila por línea en tableLayout.rows[].groupSelections[].selections[]
+// ("rows[].selections" en los partidos de prueba). La línea es el "handicap" de
+// cada selección; si falta, se usa el título de la fila cuando es un número.
+export function selectionsOf(m) {
+  if (Array.isArray(m?.selections) && m.selections.length) return m.selections;
+  const rows = m?.tableLayout?.rows || m?.rows;
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((r) => {
+    const sels = Array.isArray(r?.selections) ? r.selections : (r?.groupSelections || []).flatMap((g) => g?.selections || []);
+    const line = r?.title != null && String(r.title).trim() !== '' ? Number(r.title) : NaN;
+    return sels.filter(Boolean).map((x) => (x.handicap == null && Number.isFinite(line) ? { ...x, handicap: line } : x));
+  });
 }
+
+function isEvent(o) {
+  return Array.isArray(o.markets) && o.markets.some((m) => selectionsOf(m).some((s) => priceOf(s) > 1));
+}
+
+// Un mismo mercado puede salir en varias secciones de la pestaña "Todo".
+const uniqueMarkets = (list) => {
+  const seen = new Set();
+  return list.filter((m) => {
+    const key = m?.id != null ? `id:${m.id}` : null;
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
 
 export function toOdds(e, page) {
   const names = (e.participants || []).map((p) => p.name).filter(Boolean);
@@ -55,13 +83,14 @@ export function toOdds(e, page) {
     home: home || '',
     away: away || '',
     url: e.url ? new URL(e.url, page).href : null,
-    markets: e.markets
-      .filter((m) => Array.isArray(m?.selections))
+    markets: uniqueMarkets(e.markets)
+      .filter((m) => selectionsOf(m).length)
       .map((m) => ({
         name: m.name || m.type || '',
         type: m.type || '',
-        // La línea va en el nombre ("Más de 175.5", "Ulm -4.5") y en handicap (respaldo si el nombre no la trae).
-        selections: m.selections
+        // La línea va en el nombre ("Más de 175.5", "Ulm -4.5") y en handicap
+        // (respaldo si el nombre no la trae, como "Más de" en las tablas de la NBA).
+        selections: selectionsOf(m)
           .map((s) => ({ name: s.name || s.fullName || '', price: priceOf(s), ...(Number.isFinite(Number(s.handicap)) && Number(s.handicap) !== 0 ? { line: Number(s.handicap) } : {}) }))
           .filter((s) => s.price > 1),
       })),
@@ -178,13 +207,54 @@ function mergeMarkets(lists) {
   return [...byKey.values()];
 }
 
-// Todos los mercados de varios partidos, abriendo la página de cada uno.
+// Mercados de un partido por la API de su página. La respuesta normal trae
+// solo la pestaña "Populares" (con todas las líneas de cada mercado); con
+// ?bt=<id de la pestaña "Todo"> (13 en fútbol, 6 en básquet, se lee de
+// nonBetBuilderTabs) llegan todos. bt=all (el tipo) no sirve: hay que usar el id.
+export const allTabOf = (data) => {
+  const tabs = [data?.data?.nonBetBuilderTabs, data?.data?.markets].find((t) => Array.isArray(t) && t.some((x) => x?.type)) || [];
+  return tabs.find((t) => t?.type === 'all') || null;
+};
+async function eventFromApi(url) {
+  const path = new URL(url).pathname;
+  const first = await fetchInTab(`${BASE}/`, apiOf(path));
+  const all = allTabOf(first);
+  let full = null;
+  let note = 'Populares';
+  if (all?.id != null && !all.selected) {
+    try {
+      full = await fetchInTab(`${BASE}/`, apiOf(path, all.id));
+      note = all.name || 'Todo';
+    } catch (e) {
+      note = `Populares (pestaña ${all.name || 'Todo'}: ${e.message})`;
+    }
+  }
+  const events = [first, full].filter(Boolean).map((d) => d?.data?.event).filter((e) => e && Array.isArray(e.markets));
+  if (!events.length) return null;
+  // Primero los de "Todo"; los de "Populares" que falten se suman (mismo id = mismo mercado).
+  const markets = uniqueMarkets([...(events[1]?.markets || []), ...events[0].markets]);
+  return { event: { ...events[0], markets }, note };
+}
+
+// Todos los mercados de varios partidos: por la API de cada partido y, si no
+// responde, abriendo su página y pulsando sus pestañas.
 // urls: { clave: url del partido en Betano }. Devuelve { items: { clave: mercados }, notes }.
 export async function getEventMarkets({ urls = {}, waitMs = 15000, maxTabs = 25 } = {}) {
   const items = {};
   const notes = [];
   for (const [key, url] of Object.entries(urls)) {
     if (!url || !url.startsWith(BASE)) continue;
+    try {
+      const r = await eventFromApi(url);
+      if (r && isEvent(r.event)) {
+        items[key] = toOdds(r.event, url).markets;
+        notes.push(`${key}: ${items[key].length} mercados (API, pestaña ${r.note})`);
+        continue;
+      }
+      notes.push(`${key}: la API del partido no trajo mercados; se abre su página`);
+    } catch (e) {
+      notes.push(`${key}: API del partido: ${e.message}; se abre su página`);
+    }
     try {
       const found = await runInSiteTab(url, collectEventInPage, [waitMs, maxTabs], { ownOnly: true, navigate: true });
       const events = [];
@@ -293,7 +363,7 @@ const MAX_LEAGUES = 12; // ligas por deporte que se piden a la API
 const MAX_MARKET_TYPES = 5; // tipos de mercado extra por liga (más/menos, doble oportunidad, ambos anotan...)
 // La API de una liga trae solo el mercado principal; los demás se piden con bt=<tipo>
 // (los tipos están en data.parentMarkets[].markets[].type: overunder, doublechance...).
-const apiOf = (path, bt = null) => `${BASE}/api${path.startsWith('/') ? path : `/${path}`}${path.endsWith('/') ? '' : '/'}?${bt ? `bt=${encodeURIComponent(bt)}&` : ''}req=la,s,stnf,c,mb`;
+const apiOf = (path, bt = null) => `${BASE}/api${path.startsWith('/') ? path : `/${path}`}${path.endsWith('/') ? '' : '/'}?${bt != null ? `bt=${encodeURIComponent(bt)}&` : ''}req=la,s,stnf,c,mb`;
 export const marketTypesOf = (data) =>
   [...new Set((data?.data?.parentMarkets || []).flatMap((p) => (p.markets || []).map((m) => m.type)).filter((t) => typeof t === 'string' && /^[a-z]+$/.test(t)))].filter((t) => t !== 'matchresult');
 

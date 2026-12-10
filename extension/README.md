@@ -15,7 +15,7 @@ Sofascore (cualquier día) y Betano.
 | FotMob | Partidos por liga, noticias destacadas | Sí |
 | ESPN | Noticias en español (fútbol y ligas grandes de otros deportes), resultados de Liga 1 | Sí |
 | Understat | xG (goles esperados) de las 5 grandes ligas | Sí |
-| Betano | Cuotas: la lista de cada deporte y, abriendo la página de cada partido, todos sus mercados (goles, córners, tarjetas, mitades, combinados...) | No, solo desde Perú |
+| Betano | Cuotas: los partidos de cada liga elegida y, de cada partido, la pestaña «Todo» con todos sus mercados y líneas (goles, córners, tarjetas, hándicaps, mitades, combinados...) | No, solo desde Perú |
 | Apuesta Total | Cuotas: todos los tipos de mercado de cada deporte (resultado, totales, hándicap, mitades, cuartos, sets, córners, combinados...) | Sí |
 | GitHub | Guarda el historial y la red neuronal en el repositorio (opcional, con token) | — |
 
