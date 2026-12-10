@@ -59,7 +59,7 @@ export const DEFAULT_SETTINGS = {
   marketGroups: MARKET_GROUPS.map((g) => g.id), // mercados que pueden salir en picks y combinadas
   marketGroupsVersion: 2, // 2: grupo "jugadores" (se activa solo en los ajustes guardados antes)
   oddsBandVersion: 1, // 1: activa la banda 1.35–1.75 y sin nulas en ajustes previos
-  betanoAllMarkets: true, // abrir la página de cada partido en Betano (todos los mercados; más lento)
+  betanoAllMarkets: true, // pedir a Betano todos los mercados de cada partido (más lento)
 };
 
 export const BOOKMAKERS = { apuestatotal: 'Apuesta Total', betano: 'Betano', sofascore: 'Sofascore (referencia)' };

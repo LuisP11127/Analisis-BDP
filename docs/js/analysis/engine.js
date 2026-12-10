@@ -127,7 +127,7 @@ async function sofascoreDetails(events, sources, progress) {
   return details;
 }
 
-const BETANO_PAGES = 40; // partidos cuya página de Betano se abre (para todos los mercados)
+const BETANO_PAGES = 80; // partidos de los que se piden todos los mercados a Betano (pestaña «Todo» de su página)
 
 async function bookmakerOffers(events, sources, progress, { allMarkets = true } = {}) {
   const offers = new Map(); // id de Sofascore -> ofertas
@@ -163,11 +163,11 @@ async function bookmakerOffers(events, sources, progress, { allMarkets = true } 
 
   progress('Betano: cuotas', 0.72);
   let bMatched = 0;
-  const matched = []; // { ev, m } para abrir la página de cada partido
+  const matched = []; // { ev, m } para pedir todos los mercados de cada partido
   const bErrors = [];
   for (const [sport, evs] of bySport) {
     try {
-      const list = (await ext.call('betano', 'getOdds', { sport }, { timeout: 90000 })).items;
+      const list = (await ext.call('betano', 'getOdds', { sport, leagues: evs.map((e) => ({ league: e.tournament?.name || '', country: e.category?.name || '' })) }, { timeout: 240000 })).items;
       for (const ev of evs) {
         const m = matchEvent(ev, list, { toleranceMin: sport === 'tennis' ? 90 : 25 });
         if (m) matched.push({ ev, m });
@@ -178,8 +178,9 @@ async function bookmakerOffers(events, sources, progress, { allMarkets = true } 
   }
   // Basta con que responda en algún deporte.
   sources.betano = bErrors.length === bySport.size ? { ok: false, error: bErrors.join(' | ') } : { ok: true, matched: 0, ...(bErrors.length ? { partial: bErrors } : {}) };
-  // Todos los mercados: la lista del deporte trae solo los principales; se abre
-  // la página de cada partido (pestañas Goles, Córners, Tarjetas...).
+  // Todos los mercados: la lista de cada liga trae solo los principales; se
+  // pide la pestaña «Todo» de cada partido (Goles, Córners, Tarjetas... con
+  // todas sus líneas).
   const full = {};
   const withUrl = allMarkets ? matched.filter((x) => x.m.item.url).slice(0, BETANO_PAGES) : [];
   for (let i = 0; i < withUrl.length; i += 4) {

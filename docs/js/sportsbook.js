@@ -66,7 +66,7 @@ export async function addBetano(sport, rows) {
   }
 }
 
-// Con la extensión: todos los mercados del partido en Betano (abre su página).
+// Con la extensión: todos los mercados del partido en Betano (pestaña «Todo»).
 export async function betanoAllMarkets(row) {
   if (!ext.available() || !row.betano?.url || row.full) return row;
   const r = await ext.call('betano', 'getEventMarkets', { urls: { [row.ev.id]: row.betano.url } }, { timeout: 240000 });

@@ -66,6 +66,18 @@ export function countryCode(name) {
   return code && code.length === 2 ? code.toUpperCase() : code === 'eng' ? 'EN' : null;
 }
 
+// Universidades de EE. UU. traducidas (Apuesta Total): "Estado de Georgia" ->
+// "georgia state", "Carolina del Este" -> "east carolina", "BYU" -> "brigham young".
+const COMPASS = { este: 'east', oeste: 'west', norte: 'north', sur: 'south' };
+function englishCollege(s) {
+  return s
+    .replace(/^estado de (.+)$/, '$1 state')
+    .replace(/^(.+) del (este|oeste|norte|sur)$/, (m, x, c) => `${COMPASS[c]} ${x}`)
+    .replace(/^central de (.+)$/, 'central $1')
+    .replace(/\bcostera\b/, 'coastal')
+    .replace(/^byu$/, 'brigham young');
+}
+
 // Palabras clave de un nombre de equipo: sin artículos ni siglas genéricas,
 // con marcas de categoría (femenino, sub-21, reserva) separadas.
 export function nameTokens(name) {
@@ -79,7 +91,8 @@ export function nameTokens(name) {
     else if (RESERVE.has(w)) markers.push('res');
     else rest.push(w);
   }
-  const base = rest.join(' ');
+  const base = englishCollege(rest.join(' '));
+  rest.splice(0, rest.length, ...base.split(' '));
   const country = countryCodes().get(base);
   const core = country ? [`#${country}`] : rest.map((w) => ALIASES[w] || w).filter((w) => !STOP.has(w));
   return { core: core.length ? core : rest, markers: [...new Set(markers)].sort().join(',') };
@@ -101,7 +114,11 @@ function levenshtein(a, b) {
 
 function sameWord(x, y) {
   if (x === y) return true;
-  if (x.startsWith('#') || y.startsWith('#')) return false;
+  // Club con nombre de país ("Andorra", "Granada") frente a "FC Andorra": el código del país vale por la palabra.
+  if (x.startsWith('#') || y.startsWith('#')) {
+    const [code, word] = x.startsWith('#') ? [x, y] : [y, x];
+    return !word.startsWith('#') && countryCodes().get(word) === code.slice(1);
+  }
   if (x.length === 1 || y.length === 1) return x[0] === y[0]; // inicial, p. ej. "C. Alcaraz"
   if (x.length >= 4 && y.length >= 4 && (x.startsWith(y) || y.startsWith(x))) return true;
   return Math.min(x.length, y.length) >= 6 && levenshtein(x, y) <= 1;

@@ -44,3 +44,16 @@ test('busca equipos de Understat por nombre', () => {
   assert.equal(bestByName('Wolverhampton', items).team, 'Wolverhampton Wanderers');
   assert.equal(bestByName('Liverpool', items), null);
 });
+
+test('clubes con nombre de país y universidades traducidas', async () => {
+  const { matchEvent } = await import('../docs/js/analysis/matching.js');
+  const t = Date.parse('2026-12-09T20:00:00Z');
+  const ok = (h, a, H, A) => Boolean(matchEvent({ start: t, home: { name: h }, away: { name: a } }, [{ start: t, home: H, away: A }]));
+  assert.ok(ok('Andorra', 'Mallorca', 'FC Andorra', 'RCD Mallorca'));
+  assert.ok(ok('Granada', 'Tenerife', 'Granada CF', 'Tenerife'));
+  assert.ok(ok('East Carolina', 'Coastal Carolina', 'Carolina del Este', 'Carolina Costera'));
+  assert.ok(ok('Georgia State', 'Kennesaw State', 'Estado de Georgia', 'Estado de Kennesaw'));
+  assert.ok(ok('Brigham Young', 'Utah State', 'BYU', 'Utah State'));
+  assert.ok(ok('Peru', 'Chile', 'Perú', 'Chile'));
+  assert.ok(!ok('Andorra', 'Mallorca', 'Andorra la Vella', 'Sevilla'));
+});

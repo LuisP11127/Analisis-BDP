@@ -178,3 +178,50 @@ test('"Hándicap - Triples" es 3 vías salvo en básquet, donde son triples', ()
   const fut = parseMarket('Hándicap - Triples', [{ name: 'Universitario (-1)', price: 2.1 }, { name: 'Empate (-1)', price: 3.4 }, { name: 'Alianza Lima (+1)', price: 2.9 }], { sport: 'football', home: 'Universitario', away: 'Alianza Lima' });
   assert.ok(fut.outcomes.every((o) => o.market === 'HCP3'));
 });
+
+test('Apuesta Total: tiros, faltas, primero/último y combinados raros', () => {
+  const ctx = { sport: 'football', home: 'Udinese', away: 'Frosinone' };
+  const P = (name, sels) => {
+    const r = parseMarket(name, sels.map(([n, p]) => ({ name: n, price: p })), ctx);
+    return r?.unsupported ? `NO:${r.unsupported}` : [...new Set(r.outcomes.map((o) => o.market))].join(',');
+  };
+  const one = [['Udinese', 2], ['Empate', 3], ['Frosinone', 4]];
+  const ou = [['Más de 10.5', 1.9], ['Menos de 10.5', 1.9]];
+  const yn = [['Sí', 1.9], ['No', 1.9]];
+  const two = [['Udinese', 1.8], ['Frosinone', 2]];
+  assert.equal(P('1X2 Fouls', one), '1X2.fouls');
+  assert.equal(P('Total de Disparos 1X2', one), '1X2.shots');
+  assert.equal(P('Total de disparos a puerta: 1x2', one), '1X2.shots_on');
+  assert.equal(P('Udinese: Disparos totales', ou), 'OU.shots:home');
+  assert.equal(P('1ra Mitad: Disparos a puerta', ou), 'OU.shots_on@h1');
+  assert.equal(P('Primer Corner', two), 'FIRST.corners');
+  assert.equal(P('Última tarjeta recibida', two), 'LAST.cards');
+  assert.equal(P('2da mitad: Primer gol', [['Udinese', 1.8], ['Ninguno', 9], ['Frosinone', 2]]), 'FIRST@h2');
+  assert.equal(P('Udinese: 2da mitad mantendrá portería en cero', yn), 'OU@h2:away');
+  assert.equal(P('Udinese: Anotará en ambas mitades', yn), 'SCOREALL@halves:home');
+  for (const n of ['Empate o sin goles', 'Ambas mitades menos de 1.5', 'Tarjetas mostradas en ambas mitades']) assert.equal(P(n, yn), 'NO:special', n);
+  assert.equal(P('Equipo gana o más 2.5', [['Udinese', 3]]), 'NO:special');
+});
+
+test('Betano fútbol: jugadores, «primeros» y carreras sin datos no se leen como totales', () => {
+  const ctx = { sport: 'football', home: 'Fulham', away: 'Brentford FC' };
+  const P = (name, sels) => {
+    const r = parseMarket(name, sels.map((n, i) => ({ name: n, price: 1.5 + i / 10 })), ctx);
+    return r?.unsupported ? `NO:${r.unsupported}` : [...new Set(r.outcomes.map((o) => o.market))].join(',');
+  };
+  const plus = ['1+', '2+', '3+'];
+  for (const n of ['Alex Iwobi Asistencias totales', 'Sepp van den Berg Total de pases', 'Manuel Ángel Tackles totales', 'El Hadji Malick Diouf Faltas cometidas', 'Rodri Faltas ganadas'])
+    assert.equal(P(n, plus), 'NO:player', n);
+  // Los del partido y de cada equipo siguen leyéndose.
+  const ou = ['Más de 11.5', 'Menos 11.5'];
+  assert.equal(P('Total de Faltas Cometidas', ou), 'OU.fouls');
+  assert.equal(P('Brentford FC Total de Faltas Cometidas', ou), 'OU.fouls:away');
+  assert.equal(P('Fulham Tackles totales', ou), 'OU.tackles:home');
+  assert.equal(P('Rangos de Tiros al Arco', ['0', '1-3', '4-6', '7+']), 'CNT.shots_on');
+  const teams = ['Fulham', 'Brentford FC'];
+  for (const n of ['Primer Remate a portería', 'Primer Saque de meta', 'Primer Saque de banda', 'Primer Offside']) assert.equal(P(n, teams), 'NO:special', n);
+  assert.equal(P('Equipo que Recibe la Próxima Amonestación 1', ['Fulham', 'Sin Amonestaciones', 'Brentford FC']), 'FIRST.cards');
+  assert.equal(P('Equipo que Recibe la Próxima Amonestación 2', ['Fulham', 'Sin Amonestaciones', 'Brentford FC']), 'NO:special');
+  assert.equal(P('Carrera a X córners', ['Fulham a 3', 'Brentford FC a 3', 'Ninguno a 3', 'Fulham a 5']), 'NO:special');
+  assert.equal(P('Carrera a X Tarjetas', ['Fulham a 2', 'Brentford FC a 2', 'Ninguno a 2']), 'NO:special');
+});
