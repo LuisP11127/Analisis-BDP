@@ -322,6 +322,7 @@ body.tab-apuestas main { max-width: 1440px; }
 .sb-errors { margin: 6px 0; padding-left: 18px; color: var(--err); font-size: 13px; }
 .sb-place { width: 100%; margin-top: 8px; padding: 12px; font-size: 16px; }
 .warn-text { color: var(--warn); }
+.note.warn { color: var(--warn); }
 .sb-legal { margin-top: 10px; }
 .sb-slipbar { display: none; }
 .sb-m { display: none !important; }

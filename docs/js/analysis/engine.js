@@ -133,6 +133,7 @@ async function bookmakerOffers(events, sources, progress, { allMarkets = true } 
   const offers = new Map(); // id de Sofascore -> ofertas
   const add = (id, list) => offers.set(id, [...(offers.get(id) || []), ...list]);
   const bySport = groupBy(events, (e) => e.sport);
+  const offerErrors = [];
 
   progress('Apuesta Total: cuotas', 0.65);
   let atMatched = 0;
@@ -150,9 +151,13 @@ async function bookmakerOffers(events, sources, progress, { allMarkets = true } 
       if (!pairs.size) continue;
       const { items } = await ext.call('apuestatotal', 'getMarkets', { eventIds: [...pairs.keys()], sport }, { timeout: 120000 });
       for (const [atId, { ev, m }] of pairs) {
-        const list2 = offersFromApuestaTotal(items[atId] || [], m.item, ev, m.swapped, atStats);
-        if (list2.length) atMatched++;
-        add(ev.id, list2);
+        try {
+          const list2 = offersFromApuestaTotal(items[atId] || [], m.item, ev, m.swapped, atStats);
+          if (list2.length) atMatched++;
+          add(ev.id, list2);
+        } catch (e) {
+          offerErrors.push(`Apuesta Total, ${describeError(ev, e)}`);
+        }
       }
       sources.apuestatotal = { ok: true, matched: atMatched, markets: atStats };
     } catch (e) {
@@ -195,11 +200,16 @@ async function bookmakerOffers(events, sources, progress, { allMarkets = true } 
   }
   const stats = {};
   for (const { ev, m } of matched) {
-    const markets = full[ev.id]?.length > (m.item.markets?.length || 0) ? full[ev.id] : m.item.markets;
-    const list2 = offersFromBetano(markets, m.item, ev, m.swapped, stats);
-    if (list2.length) bMatched++;
-    add(ev.id, list2);
+    try {
+      const markets = full[ev.id]?.length > (m.item.markets?.length || 0) ? full[ev.id] : m.item.markets;
+      const list2 = offersFromBetano(markets, m.item, ev, m.swapped, stats);
+      if (list2.length) bMatched++;
+      add(ev.id, list2);
+    } catch (e) {
+      offerErrors.push(`Betano, ${describeError(ev, e)}`);
+    }
   }
+  if (offerErrors.length) sources.cuotasConError = { ok: false, events: offerErrors.length, error: offerErrors.slice(0, 6).join(' · ') };
   if (sources.betano?.ok) sources.betano = { ok: true, matched: bMatched, pages: Object.keys(full).length, markets: stats };
   return offers;
 }
@@ -259,6 +269,15 @@ async function loadArticles(withExt, sources, progress) {
 }
 
 const halfLines = (offers, market) => [...new Set(offers.filter((o) => o.market === market && o.line != null).map((o) => o.line))];
+
+// "Local vs Visita: mensaje (archivo.js:línea)" para avisar qué partido falló y dónde.
+export function describeError(ev, e) {
+  const at = String(e?.stack || '')
+    .split('\n')
+    .map((l) => l.match(/([\w-]+\.js):(\d+)/))
+    .find(Boolean);
+  return `${ev.home?.name || '?'} vs ${ev.away?.name || '?'}: ${e?.message || e}${at ? ` (${at[1]}:${at[2]})` : ''}`;
+}
 
 export const SIMULATIONS = 2500;
 
@@ -546,14 +565,24 @@ export async function analyzeMany(events, { methods = ['estadistico'], settings 
   // Probabilidades de cada partido (una sola vez para todos los métodos).
   const base = [];
   const eventInfo = {};
+  const failed = [];
   let simulated = 0;
   for (const [i, ev] of pending.entries()) {
     onProgress(`Calculando probabilidades ${i + 1} de ${pending.length}`, 0.86 + (0.12 * i) / Math.max(1, pending.length));
     await nextFrame(); // deja que la página muestre el avance antes del cálculo
-    const sofaOffers = offersFromSofascore(details[ev.id]?.odds, ev);
-    const all = [...sofaOffers, ...(offers.get(ev.id) || [])];
-    // xG: Understat o, si no, el promedio de Flashscore de los últimos partidos.
-    const r = baseCandidates(ev, details[ev.id], all, { xg: xg.get(ev.id) || xgFromTeamStats(details[ev.id]?.teamStats) || undefined });
+    let all = [];
+    let r;
+    // Un partido con datos raros no debe tumbar todo el análisis: se salta y se informa.
+    try {
+      const sofaOffers = offersFromSofascore(details[ev.id]?.odds, ev);
+      all = [...sofaOffers, ...(offers.get(ev.id) || [])];
+      // xG: Understat o, si no, el promedio de Flashscore de los últimos partidos.
+      r = baseCandidates(ev, details[ev.id], all, { xg: xg.get(ev.id) || xgFromTeamStats(details[ev.id]?.teamStats) || undefined });
+    } catch (e) {
+      failed.push(describeError(ev, e));
+      eventInfo[ev.id] = { ...summaryOf(ev), hasModel: false, quality: 0, bookmakers: [...new Set(all.map((o) => o.source))], markets: 0, error: e.message };
+      continue;
+    }
     simulated += r.simulated;
     base.push(...r.candidates);
     eventInfo[ev.id] = {
@@ -567,6 +596,7 @@ export async function analyzeMany(events, { methods = ['estadistico'], settings 
     };
   }
   sources.simulacion = { ok: true, matched: simulated };
+  if (failed.length) sources.errores = { ok: false, events: failed.length, error: failed.slice(0, 6).join(' · ') };
   const out = {};
   for (const method of methods) {
     const net = method === 'red_neuronal' ? network : null;

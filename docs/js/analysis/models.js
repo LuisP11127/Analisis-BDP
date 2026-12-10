@@ -12,8 +12,16 @@ import { isHalfLine } from './markets.js';
 const DECAY = 0.85; // peso de cada partido anterior respecto del siguiente
 
 // Resumen ponderado (más peso a lo reciente) de los últimos `n` partidos.
+// Goles de un partido como número (pueden llegar como texto); sin marcador, NaN.
+const goalsOf = (v) => (v == null || v === '' ? NaN : Number(v));
+
 export function teamForm(matches = [], { n = 10, home = null } = {}) {
-  const list = matches.filter((m) => m.gf != null && m.ga != null && (home == null || m.home === home)).slice(0, n);
+  // Solo partidos con marcador numérico: un "-" (partido suspendido o sin
+  // resultado) daba NaN y rompía el modelo ("Invalid array length").
+  const list = matches
+    .filter((m) => m && Number.isFinite(goalsOf(m.gf)) && Number.isFinite(goalsOf(m.ga)) && (home == null || m.home === home))
+    .slice(0, n)
+    .map((m) => ({ ...m, gf: goalsOf(m.gf), ga: goalsOf(m.ga) }));
   if (!list.length) return null;
   let w = 0;
   let gf = 0;
@@ -53,7 +61,14 @@ function poisson(lambda, max) {
 
 // Probabilidad de cada marcador. En fútbol se corrigen los marcadores bajos
 // (Dixon-Coles), que la Poisson simple subestima.
+// Goles esperados: un valor que no es un número (o negativo) dejaba la tabla de
+// marcadores con un tamaño imposible ("Invalid array length") y hacía fallar
+// todo el análisis. Ahora se avisa con los valores (el partido se salta) y los
+// muy grandes se acotan a 60 por equipo.
 export function scoreMatrix(lh, la, { dixonColes = false } = {}) {
+  if (!(lh >= 0 && la >= 0)) throw new Error(`goles esperados no válidos (${lh}, ${la})`);
+  lh = Math.min(Math.max(lh, 0.01), 60);
+  la = Math.min(Math.max(la, 0.01), 60);
   const max = Math.ceil(Math.max(lh, la) + 8 * Math.sqrt(Math.max(lh, la)) + 3);
   const ph = poisson(lh, max);
   const pa = poisson(la, max);
@@ -111,7 +126,8 @@ export function goalsModel(ev, d, cfg, ctx = {}) {
   lh *= Math.sqrt(ha);
   la /= Math.sqrt(ha);
   let usedXg = false;
-  if (ctx.xg?.home?.xgFor != null && ctx.xg?.away?.xgFor != null) {
+  const x = ctx.xg;
+  if ([x?.home?.xgFor, x?.home?.xgAgainst, x?.away?.xgFor, x?.away?.xgAgainst].every(Number.isFinite)) {
     const xh = ((ctx.xg.home.xgFor + ctx.xg.away.xgAgainst) / 2) * 1.05;
     const xa = ((ctx.xg.away.xgFor + ctx.xg.home.xgAgainst) / 2) / 1.05;
     lh = 0.5 * lh + 0.5 * xh;
@@ -158,7 +174,10 @@ export function goalsModel(ev, d, cfg, ctx = {}) {
 // descartan totales extremos muy alejados de la mediana del cruce.
 function cleanPointsMatches(matches = [], refTotal = null) {
   if (!refTotal || matches.length < 5) return matches;
-  const filtered = matches.filter((m) => m.gf == null || m.ga == null || Math.abs(m.gf + m.ga - refTotal) <= refTotal * 0.28);
+  const filtered = matches.filter((m) => {
+    const t = goalsOf(m.gf) + goalsOf(m.ga);
+    return !Number.isFinite(t) || Math.abs(t - refTotal) <= refTotal * 0.28; // sin marcador: lo descarta teamForm
+  });
   return filtered.length >= 4 ? filtered : matches;
 }
 
