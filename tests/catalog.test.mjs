@@ -225,3 +225,8 @@ test('Betano fútbol: jugadores, «primeros» y carreras sin datos no se leen co
   assert.equal(P('Carrera a X córners', ['Fulham a 3', 'Brentford FC a 3', 'Ninguno a 3', 'Fulham a 5']), 'NO:special');
   assert.equal(P('Carrera a X Tarjetas', ['Fulham a 2', 'Brentford FC a 2', 'Ninguno a 2']), 'NO:special');
 });
+
+test('Betano NCAA: «Ganar ambas mitades» no es el ganador del partido', () => {
+  const r = parseMarket('Ganar ambas mitades', [{ name: 'Fordham Rams', price: 1.7 }, { name: 'Ninguno', price: 2.15 }, { name: 'Bryant Bulldogs', price: 27 }], { sport: 'basketball', home: 'Fordham Rams', away: 'Bryant Bulldogs' });
+  assert.deepEqual(r.outcomes.map((o) => `${o.spec.t}@${o.spec.scope}:${o.spec.team} ${o.sel}`), ['WINALL@halves:home yes', 'WINALL@halves:null no', 'WINALL@halves:away yes']);
+});
