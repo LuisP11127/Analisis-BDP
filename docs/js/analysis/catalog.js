@@ -467,9 +467,9 @@ function parsePlayerMarket(rawName, name, selections, sport) {
 // Mercados de un jugador en otros deportes ("Alex Iwobi Total de pases" con
 // 49+, 53+...; "Sander Berge Tackles totales"): no hay datos para liquidarlos.
 // Sin esto se leerían como el total del partido o del equipo.
-const OTHER_PLAYER_STAT = /^(.+?)\s+(?:asistencias|total de pases|pases|tackles|entradas|faltas (?:cometidas|ganadas|recibidas)|remates|tiros|disparos|atajadas|paradas|intercepciones|despejes)\b/;
+const OTHER_PLAYER_STAT = /^(.+?)\s+(?:asistencias|total de pases|pases|tackles|entradas|faltas (?:cometidas|ganadas|recibidas)|remates|tiros|disparos|atajadas|paradas|intercepciones|despejes|fueras de juego|offsides?)\b/;
 const NOT_A_NAME = /\b(total(es)?|rangos?|tiempo|primer|primera|segundo|segunda|partido|equipos?|local|visitante|mas|menos)\b/;
-const PLAYER_STAT_WORD = /\b(remates?|tiros?|disparos?|asistencias|pases|tackles|entradas|faltas|atajadas|paradas|intercepciones|despejes)\b/g;
+const PLAYER_STAT_WORD = /\b(remates?|tiros?|disparos?|asistencias|pases|tackles|entradas|faltas|atajadas|paradas|intercepciones|despejes|fueras de juego|fuera de juego|offsides?)\b/g;
 const NOT_NAME_WORDS = /\b(total(es)?|de|del|en|el|la|los|las|al|a|arco|porteria|puerta|esquina|corners?|libres|meta|banda|primer|primera|segundo|segunda|tiempo|mitad|periodo|partido|cometidas|ganadas|recibidas|equipos?|ambos|cada|local|visitante|1ra|2da|1er|2do)\b|[-–:/()]/g;
 function otherPlayerMarket(name, selections) {
   // Betano: "<Jugador> Remates totales - Primer Tiempo" con 1+, 2+... Si sobra
