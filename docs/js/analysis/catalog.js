@@ -535,7 +535,7 @@ function typeFromName(name, sport) {
   if (/ultimo equipo en anotar|ultimo en anotar|^ultimo gol$|ultimo equipo con tarjeta|^ultima tarjeta|^ultimo (corner|tiro de esquina)/.test(name)) return 'LAST';
   if (/tiempo con mas|tiempo con puntuacion mas alta|medio tiempo con mas|cuarto con mayor|periodo con mayor|entrada de mayor|set con la mayoria/.test(name)) return 'PMAX';
   if (/equipo con la mayor puntuacion en un cuarto|tiempo - equipo con mayor puntuacion|highest scoring inning/.test(name)) return 'MAXPER';
-  if (/gana todos|ganar todos|ganar? ambos tiempos|ganar? ambas mitades|gana cada cuarto|equipo que gana ambos tiempos/.test(name)) return 'WINALL';
+  if (/gana todos|ganar todos|ganar? ambos tiempos|ganar? ambas mitades|gana cada cuarto|equipo que gana ambos tiempos|ganador de (todos los|cada|ambos|ambas) (cuartos?|periodos?|tiempos?|mitades|mitad)/.test(name)) return 'WINALL';
   if (/gana cualquier(a)? (de los tiempos|periodo)/.test(name)) return 'WINANY';
   if (/anota en todos los periodos|anota en ambos tiempos|anotara en ambas mitades|anota en ambas mitades|al menos 1 gol en todos los periodos|gol anotado en ambos tiempos|marcador en cada cuarto/.test(name)) return 'SCOREALL';
   if (/en todos los periodos (mas de|menos)|goles anotados en cada tiempo|goles anotados en ambos tiempos/.test(name)) return 'ALLPER';
@@ -635,7 +635,11 @@ export function parseMarket(rawName, selections = [], ctx = {}) {
       break;
     }
     case 'BTTS': {
-      const k = numbers(name).find((x) => Number.isInteger(x) && x >= 2 && x <= 9);
+      // "2+ goles" / "2 o más": cada equipo anota N o más. El número de un periodo ("Periodo 2") no cuenta.
+      const km = name.match(/\b([2-9])\s*(\+|o mas\b|goles\b|tarjetas\b)/);
+      const k = km ? Number(km[1]) : undefined;
+      // Ambos anotan en todos los periodos / en cada cuarto / en los 3 periodos: sin datos para liquidarlo.
+      if (/(todos los|cada|los \d) (periodos?|cuartos?|tiempos|mitades)|en ambas mitades/.test(name)) return unsupported('special');
       const spec = { ...base, t: 'BTTS', stat: /ambos jugadores ganan un set/.test(name) ? 'score' : stat, n: k ?? null };
       if (/ambos jugadores ganan un set/.test(name)) spec.t = 'BTTS';
       if (/en ambos tiempos/.test(name)) return unsupported('special');

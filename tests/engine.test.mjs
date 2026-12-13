@@ -236,3 +236,22 @@ test('cuotas que no cuadran: se toma la más baja o no se apuesta', async () => 
   assert.ok(!keys.includes('1X2|home|') && !keys.includes('1X2|away|'), keys.join(' '));
   assert.ok(analyzeEvent(ev, details, offers(), {}).candidates.some((c) => c.key === '1X2|home|'));
 });
+
+test('cuotas absurdas (27 por «ambos marcan» al 90 %): fuera de picks y combinadas', async () => {
+  const { consistentPrices } = await import('../docs/js/analysis/engine.js');
+  const { pricesByKey } = await import('../docs/js/analysis/markets.js');
+  // En la misma casa: un mercado mal leído (27) junto al bueno (1.09) no gana por ser más alto.
+  const o = (source, price, group) => ({ source, market: 'BTTS', sel: 'yes', line: null, price, group });
+  assert.deepEqual(pricesByKey([o('betano', 1.09, 'a'), o('betano', 27, 'b'), o('apuestatotal', 1.05, 'c')]).get('BTTS|yes|'), { betano: 1.09, apuestatotal: 1.05 });
+  // Entre casas: la que no cuadra se quita (y con ella su combinada).
+  assert.deepEqual(consistentPrices({ apuestatotal: 1.04, betano: 27 }), { apuestatotal: 1.04 });
+  assert.deepEqual(consistentPrices({ apuestatotal: 1.4, betano: 1.47, sofascore: 1.5 }), { apuestatotal: 1.4, betano: 1.47, sofascore: 1.5 });
+  // Como el 10/12: la casa trae el ganador bien (1.30) y otro mercado mal leído como ganador (18).
+  const at = (sel, price, group) => ({ source: 'apuestatotal', market: 'ML', sel, line: null, price, group });
+  const extra = [at('home', 1.3, 'g1'), at('away', 3.6, 'g1'), at('home', 18, 'g2'), at('away', 40, 'g2')];
+  const cands = analyzeEvent(ev, details, [...offers(), ...extra], {}).candidates;
+  const ml = cands.find((c) => c.key === 'ML|home|');
+  assert.equal(ml.prices.apuestatotal, 1.3);
+  // Ninguna apuesta con una ventaja de más del 50 % (señal de mercado mal leído).
+  assert.ok(cands.every((c) => c.pBase * c.best.price <= 1.5));
+});
