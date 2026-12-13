@@ -467,9 +467,9 @@ function parsePlayerMarket(rawName, name, selections, sport) {
 // Mercados de un jugador en otros deportes ("Alex Iwobi Total de pases" con
 // 49+, 53+...; "Sander Berge Tackles totales"): no hay datos para liquidarlos.
 // Sin esto se leerían como el total del partido o del equipo.
-const OTHER_PLAYER_STAT = /^(.+?)\s+(?:asistencias|total de pases|pases|tackles|entradas|faltas (?:cometidas|ganadas|recibidas)|remates|tiros|disparos|atajadas|paradas|intercepciones|despejes)\b/;
+const OTHER_PLAYER_STAT = /^(.+?)\s+(?:asistencias|total de pases|pases|tackles|entradas|faltas (?:cometidas|ganadas|recibidas)|remates|tiros|disparos|atajadas|paradas|intercepciones|despejes|fueras de juego|offsides?)\b/;
 const NOT_A_NAME = /\b(total(es)?|rangos?|tiempo|primer|primera|segundo|segunda|partido|equipos?|local|visitante|mas|menos)\b/;
-const PLAYER_STAT_WORD = /\b(remates?|tiros?|disparos?|asistencias|pases|tackles|entradas|faltas|atajadas|paradas|intercepciones|despejes)\b/g;
+const PLAYER_STAT_WORD = /\b(remates?|tiros?|disparos?|asistencias|pases|tackles|entradas|faltas|atajadas|paradas|intercepciones|despejes|fueras de juego|fuera de juego|offsides?)\b/g;
 const NOT_NAME_WORDS = /\b(total(es)?|de|del|en|el|la|los|las|al|a|arco|porteria|puerta|esquina|corners?|libres|meta|banda|primer|primera|segundo|segunda|tiempo|mitad|periodo|partido|cometidas|ganadas|recibidas|equipos?|ambos|cada|local|visitante|1ra|2da|1er|2do)\b|[-–:/()]/g;
 function otherPlayerMarket(name, selections) {
   // Betano: "<Jugador> Remates totales - Primer Tiempo" con 1+, 2+... Si sobra
@@ -535,7 +535,7 @@ function typeFromName(name, sport) {
   if (/ultimo equipo en anotar|ultimo en anotar|^ultimo gol$|ultimo equipo con tarjeta|^ultima tarjeta|^ultimo (corner|tiro de esquina)/.test(name)) return 'LAST';
   if (/tiempo con mas|tiempo con puntuacion mas alta|medio tiempo con mas|cuarto con mayor|periodo con mayor|entrada de mayor|set con la mayoria/.test(name)) return 'PMAX';
   if (/equipo con la mayor puntuacion en un cuarto|tiempo - equipo con mayor puntuacion|highest scoring inning/.test(name)) return 'MAXPER';
-  if (/gana todos|ganar todos|ganar? ambos tiempos|ganar? ambas mitades|gana cada cuarto|equipo que gana ambos tiempos/.test(name)) return 'WINALL';
+  if (/gana todos|ganar todos|ganar? ambos tiempos|ganar? ambas mitades|gana cada cuarto|equipo que gana ambos tiempos|ganador de (todos los|cada|ambos|ambas) (cuartos?|periodos?|tiempos?|mitades|mitad)/.test(name)) return 'WINALL';
   if (/gana cualquier(a)? (de los tiempos|periodo)/.test(name)) return 'WINANY';
   if (/anota en todos los periodos|anota en ambos tiempos|anotara en ambas mitades|anota en ambas mitades|al menos 1 gol en todos los periodos|gol anotado en ambos tiempos|marcador en cada cuarto/.test(name)) return 'SCOREALL';
   if (/en todos los periodos (mas de|menos)|goles anotados en cada tiempo|goles anotados en ambos tiempos/.test(name)) return 'ALLPER';
@@ -635,7 +635,11 @@ export function parseMarket(rawName, selections = [], ctx = {}) {
       break;
     }
     case 'BTTS': {
-      const k = numbers(name).find((x) => Number.isInteger(x) && x >= 2 && x <= 9);
+      // "2+ goles" / "2 o más": cada equipo anota N o más. El número de un periodo ("Periodo 2") no cuenta.
+      const km = name.match(/\b([2-9])\s*(\+|o mas\b|goles\b|tarjetas\b)/);
+      const k = km ? Number(km[1]) : undefined;
+      // Ambos anotan en todos los periodos / en cada cuarto / en los 3 periodos: sin datos para liquidarlo.
+      if (/(todos los|cada|los \d) (periodos?|cuartos?|tiempos|mitades)|en ambas mitades/.test(name)) return unsupported('special');
       const spec = { ...base, t: 'BTTS', stat: /ambos jugadores ganan un set/.test(name) ? 'score' : stat, n: k ?? null };
       if (/ambos jugadores ganan un set/.test(name)) spec.t = 'BTTS';
       if (/en ambos tiempos/.test(name)) return unsupported('special');

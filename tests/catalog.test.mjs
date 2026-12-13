@@ -260,3 +260,18 @@ test('Betano fútbol: remates y tiros de un jugador (1+, 2+...) no son del parti
   assert.equal(parseMarket('Boston Bruins Tiros a portería', [{ name: '23+', price: 1.4 }], nhl).outcomes[0].market, 'OU.sog:away');
   assert.equal(P('Primer Tiempo Tiros al Arco', ['Más de 4.5', 'Menos 4.5']), 'OU.shots_on@h1');
 });
+
+test('«Ganador de todos los cuartos» y «Ambos anotan en todos los periodos» no son el ganador ni ambos anotan', () => {
+  const b = { sport: 'basketball', home: 'Sacramento Kings', away: 'Minnesota Timberwolves' };
+  const h = { sport: 'ice-hockey', home: 'Seattle Kraken', away: 'Washington Capitals' };
+  const M = (ctx, name, sels) => {
+    const r = parseMarket(name, sels.map((n, i) => ({ name: n, price: 2 + i })), ctx);
+    return r?.unsupported ? `NO:${r.unsupported}` : [...new Set(r.outcomes.map((o) => o.market))].join(',');
+  };
+  assert.equal(M(b, 'Ganador de todos los cuartos', ['Sacramento Kings', 'Minnesota Timberwolves']), 'WINALL@periods:home,WINALL@periods:away');
+  assert.equal(M(b, 'Ganador de cada cuarto', ['Sacramento Kings', 'Minnesota Timberwolves']), 'WINALL@periods:home,WINALL@periods:away');
+  for (const n of ['Ambos equipos anotan en todos los periodos', 'Ambos equipos anotan en cada periodo', 'Ambos equipos anotan en los 3 periodos']) assert.equal(M(h, n, ['Sí', 'No']), 'NO:special', n);
+  // El número del periodo no es "2+ goles".
+  assert.equal(M(h, 'Periodo 2 - Ambos equipos anotan', ['Sí', 'No']), 'BTTS@p2');
+  assert.equal(M(h, 'Ambos equipos anotan  2+ Goles', ['Sí', 'No']), 'BTTS#2');
+});

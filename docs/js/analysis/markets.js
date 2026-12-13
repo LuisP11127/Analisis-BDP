@@ -238,13 +238,32 @@ export function looseProbabilities(offers) {
 }
 
 // Mejor cuota por casa para cada selección: Map(clave -> { casa: cuota }).
+// Cuotas que no se parecen (más de 10 puntos de probabilidad sobre la más
+// baja: 27 frente a 1.04) son de un mercado mal leído: se descartan. Devuelve
+// la más alta de las que quedan.
+export const PRICE_GAP = 0.1;
+export function consistentMax(prices) {
+  const list = prices.filter((x) => x > 1);
+  if (!list.length) return null;
+  const low = Math.min(...list);
+  return Math.max(...list.filter((x) => 1 / low - 1 / x <= PRICE_GAP));
+}
+
 export function pricesByKey(offers) {
-  const out = new Map();
+  const all = new Map(); // clave -> casa -> cuotas
   for (const o of offers) {
     const key = candidateKey(o.market, o.sel, o.line);
-    if (!out.has(key)) out.set(key, {});
-    const entry = out.get(key);
-    entry[o.source] = Math.max(entry[o.source] || 0, o.price);
+    if (!all.has(key)) all.set(key, {});
+    (all.get(key)[o.source] ||= []).push(o.price);
+  }
+  const out = new Map();
+  for (const [key, bySource] of all) {
+    const entry = {};
+    for (const [source, list] of Object.entries(bySource)) {
+      const p = consistentMax(list);
+      if (p) entry[source] = p;
+    }
+    out.set(key, entry);
   }
   return out;
 }

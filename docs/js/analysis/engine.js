@@ -18,6 +18,7 @@ import {
   candidateKey,
   looseProbabilities,
   marketProbabilities,
+  PRICE_GAP,
   offersFromApuestaTotal,
   offersFromBetano,
   offersFromSofascore,
@@ -62,10 +63,21 @@ export function blend(pModel, pMarket, quality, kind, { loose = false } = {}) {
   return sigmoid(lMkt + (1 - wMarket) * deltaEff);
 }
 
+// Cuotas de las casas sin las que no cuadran con la más baja (más de 10
+// puntos de probabilidad: 1.70 frente a 1.08 suele ser otro mercado mal leído).
+// Así las combinadas de cada casa tampoco usan esas cuotas.
+export function consistentPrices(prices) {
+  const bettable = BETTABLE.filter((s) => prices[s] > 1);
+  if (bettable.length < 2) return prices;
+  const low = Math.min(...bettable.map((s) => prices[s]));
+  const out = { ...prices };
+  for (const s of bettable) if (1 / low - 1 / prices[s] > PRICE_GAP) delete out[s];
+  return out;
+}
+
 // Mejor cuota entre las casas. Si una paga mucho más que la otra por la misma
 // apuesta (más de 10 puntos de probabilidad: 1.70 frente a 1.08), casi siempre
 // es un mercado mal leído (otro periodo, otra línea): se usa la más baja.
-export const PRICE_GAP = 0.1;
 export function bestPrice(prices) {
   const list = BETTABLE.filter((s) => prices[s] > 1).map((source) => ({ source, price: prices[source] }));
   if (list.length) {
@@ -413,10 +425,12 @@ export function baseCandidates(ev, d, offers, { xg, simulations = SIMULATIONS } 
     // Sin datos del equipo para esa estadística no se inventa una probabilidad.
     if (exact == null && c.via === 'simulación' && quality < 0.25) continue;
     const pBase = blend(c.pModel, pm, quality, c.via === 'jugador' ? 'player' : kind, { loose: exact == null });
-    const priceMap = prices.get(key) || {};
+    const priceMap = consistentPrices(prices.get(key) || {});
     const best = bestPrice(priceMap);
     if (pBase == null || !best) continue; // sin cuota no se puede apostar ni aprender
-    if (conflicts.has(key) || implausible(c.pModel, best.price)) continue; // mercado probablemente mal leído
+    // Mercado probablemente mal leído: las casas no cuadran, el modelo lo da casi
+    // seguro y la cuota no, o la ventaja sería de más del 50 % (p. ej. 89 % a cuota 27).
+    if (conflicts.has(key) || implausible(c.pModel, best.price) || (!best.reference && pBase * best.price > 1.5)) continue;
     const cand = {
       key,
       eventId: ev.id,
