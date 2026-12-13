@@ -829,6 +829,7 @@ export function estimate(params, selections, { n = 3000, seed = 7 } = {}) {
   const specs = selections.map((s) => (typeof s.market === 'string' ? parseMarketId(s.market) : s.market));
   for (let i = 0; i < n; i++) {
     const rec = gen(params, r);
+    rec.cache = new Map(); // cantidades ya calculadas de este partido simulado (outcomes.qty)
     const weight = weightOf(rec, params);
     selections.forEach((s, j) => {
       const res = evaluate(specs[j], s.sel, s.line, rec);
