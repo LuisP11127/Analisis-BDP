@@ -142,7 +142,14 @@ export function selectPicks(candidates, s = DEFAULT_SETTINGS) {
 export function bestCombo(options, target, maxLegs = 8) {
   const STEP = 0.002;
   const T = Math.ceil(Math.log(target) / STEP);
-  const groups = [...groupBy(options, (o) => o.eventId).values()];
+  // En cada partido solo sirven las opciones que no tienen otra con más cuota y
+  // más probabilidad a la vez (las demás nunca se eligen): menos cuentas.
+  const pareto = (g) => {
+    const sorted = g.slice().sort((x, y) => y.price - x.price || y.p - x.p);
+    let bestP = -Infinity;
+    return sorted.filter((o) => (o.p > bestP ? ((bestP = o.p), true) : false));
+  };
+  const groups = [...groupBy(options, (o) => o.eventId).values()].map(pareto);
   const width = T + 1;
   let dp = new Float64Array((maxLegs + 1) * width).fill(Infinity);
   dp[0] = 0;

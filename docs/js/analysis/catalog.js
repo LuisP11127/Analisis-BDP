@@ -127,13 +127,19 @@ export const selectionKey = (spec, sel, line) => `${typeof spec === 'string' ? s
 
 // Partes de una combinada: "1X2~home~@h1+OU~over~2.5" (mercado~sel~línea).
 export const encodeParts = (parts) => parts.map((p) => `${marketId(p.spec)}~${p.sel}~${p.line ?? ''}`).join('+');
+// Se guardan las ya leídas: la simulación las pide miles de veces (no modificar el resultado).
+const PARTS = new Map();
 export function decodeParts(sel) {
-  return String(sel)
-    .split('+')
-    .map((x) => {
-      const [id, s, line] = x.split('~');
-      return { spec: parseMarketId(id), sel: s, line: line === '' || line == null ? null : Number(line) };
-    });
+  const key = String(sel);
+  const hit = PARTS.get(key);
+  if (hit) return hit;
+  const parts = key.split('+').map((x) => {
+    const [id, s, line] = x.split('~');
+    return { spec: parseMarketId(id), sel: s, line: line === '' || line == null ? null : Number(line) };
+  });
+  if (PARTS.size > 20000) PARTS.clear();
+  PARTS.set(key, parts);
+  return parts;
 }
 
 // ---- Selecciones ----

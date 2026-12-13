@@ -47,7 +47,20 @@ function periodsOf(rec, group) {
 const setsWon = (per) => per.reduce((acc, p) => (p[0] > p[1] ? [acc[0] + 1, acc[1]] : p[1] > p[0] ? [acc[0], acc[1] + 1] : acc), [0, 0]);
 
 // Cantidad [local, visita] de una estadística en un periodo, o null si no hay datos.
+// En la simulación cada partido simulado trae rec.cache (Map): cientos de
+// mercados piden las mismas cantidades y se calculan una sola vez.
 export function qty(rec, stat = 'score', scope = 'ft') {
+  if (rec.cache) {
+    const k = `${stat}|${scope}`;
+    if (rec.cache.has(k)) return rec.cache.get(k);
+    const v = qtyOf(rec, stat, scope);
+    rec.cache.set(k, v);
+    return v;
+  }
+  return qtyOf(rec, stat, scope);
+}
+
+function qtyOf(rec, stat, scope) {
   const per = rec.per || [];
   const sport = rec.sport;
   const sets = SET_SPORTS.has(sport);

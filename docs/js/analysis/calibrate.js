@@ -133,8 +133,42 @@ function nbPmf(mean, k, max) {
   return p;
 }
 
+// Distribuciones del total (i + j) y de la diferencia (i - j, desplazada en
+// pa.length - 1) de dos conteos: se arman una vez por promedio probado y cada
+// mercado se lee de ellas (antes se recorría la tabla entera por mercado).
+function statDists(ph, pa) {
+  const tot = new Float64Array(ph.length + pa.length - 1);
+  const diff = new Float64Array(ph.length + pa.length - 1);
+  const off = pa.length - 1;
+  for (let i = 0; i < ph.length; i++) {
+    if (ph[i] < 1e-12) continue;
+    for (let j = 0; j < pa.length; j++) {
+      const w = ph[i] * pa[j];
+      tot[i + j] += w;
+      diff[i - j + off] += w;
+    }
+  }
+  return { tot, diff, off };
+}
+
+// Probabilidad de un mercado de estadística con las distribuciones de statDists.
+export function statProbFast(spec, sel, line, ph, pa, d) {
+  let p = 0;
+  if (spec.t === 'OU' || spec.t === 'OU3') {
+    const dist = spec.team === 'home' ? ph : spec.team === 'away' ? pa : d.tot;
+    for (let v = 0; v < dist.length; v++) if (sel === 'over' ? v > line : sel === 'under' ? v < line : v === line) p += dist[v];
+  } else if (spec.t === 'HCP' || spec.t === '1X2') {
+    for (let k = 0; k < d.diff.length; k++) {
+      const x = k - d.off; // local - visitante
+      const ok = spec.t === 'HCP' ? (sel === 'home' ? x + line > 0 : x + line < 0) : sel === 'home' ? x > 0 : sel === 'away' ? x < 0 : x === 0;
+      if (ok) p += d.diff[k];
+    }
+  }
+  return p;
+}
+
 // Probabilidad de un mercado de estadística con los promedios (h, a).
-function statProb(spec, sel, line, ph, pa) {
+export function statProb(spec, sel, line, ph, pa) {
   let p = 0;
   for (let i = 0; i < ph.length; i++) {
     if (ph[i] < 1e-9) continue;
@@ -190,8 +224,9 @@ export function fitStatMeans(priors, pMarket) {
       const ma = Math.exp(b);
       const ph = nbPmf(mh, prior.k, max(mh));
       const pa = nbPmf(ma, prior.k, max(ma));
+      const d = statDists(ph, pa);
       let s = 0;
-      for (const t of targets) s += (logit(clamp(statProb(t.spec, t.sel, t.line, ph, pa), 0.002, 0.998)) - logit(t.p)) ** 2;
+      for (const t of targets) s += (logit(clamp(statProbFast(t.spec, t.sel, t.line, ph, pa, d), 0.002, 0.998)) - logit(t.p)) ** 2;
       // Con un solo tipo de mercado (p. ej. solo el total) se respeta el reparto de los equipos.
       s += 0.3 * (a - b - Math.log(prior.h / prior.a)) ** 2;
       if (!hasTotal) s += 0.3 * (a + b - la - lb) ** 2;
