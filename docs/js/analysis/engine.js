@@ -164,7 +164,7 @@ async function sofascoreDetails(events, sources, progress) {
   return details;
 }
 
-const BETANO_PAGES = 80; // partidos de los que se piden todos los mercados a Betano (pestaña «Todo» de su página)
+const BETANO_PAGES = 150; // partidos de los que se piden todos los mercados a Betano (pestaña «Todo» de su página)
 
 async function bookmakerOffers(events, sources, progress, { allMarkets = true } = {}) {
   const offers = new Map(); // id de Sofascore -> ofertas
@@ -196,7 +196,7 @@ async function bookmakerOffers(events, sources, progress, { allMarkets = true } 
           offerErrors.push(`Apuesta Total, ${describeError(ev, e)}`);
         }
       }
-      sources.apuestatotal = { ok: true, matched: atMatched, markets: atStats };
+      sources.apuestatotal = { ok: true, matched: atMatched, markets: topNames(atStats) };
     } catch (e) {
       sources.apuestatotal = { ok: false, error: e.message };
     }
@@ -247,7 +247,7 @@ async function bookmakerOffers(events, sources, progress, { allMarkets = true } 
     }
   }
   if (offerErrors.length) sources.cuotasConError = { ok: false, events: offerErrors.length, error: offerErrors.slice(0, 6).join(' · ') };
-  if (sources.betano?.ok) sources.betano = { ok: true, matched: bMatched, pages: Object.keys(full).length, markets: stats };
+  if (sources.betano?.ok) sources.betano = { ok: true, matched: bMatched, pages: Object.keys(full).length, ...(withUrl.length < matched.filter((x) => x.m.item.url).length ? { pagesMissing: matched.filter((x) => x.m.item.url).length - withUrl.length } : {}), markets: topNames(stats) };
   return offers;
 }
 
@@ -306,6 +306,13 @@ async function loadArticles(withExt, sources, progress) {
 }
 
 const halfLines = (offers, market) => [...new Set(offers.filter((o) => o.market === market && o.line != null).map((o) => o.line))];
+
+// Los 40 nombres de mercado sin reconocer más frecuentes (para el aviso de la fuente).
+function topNames(stats) {
+  if (!stats?.unknownNames) return stats;
+  const top = Object.entries(stats.unknownNames).sort((a, b) => b[1] - a[1]).slice(0, 40);
+  return { ...stats, unknownNames: Object.fromEntries(top) };
+}
 
 // "Local vs Visita: mensaje (archivo.js:línea)" para avisar qué partido falló y dónde.
 export function describeError(ev, e) {

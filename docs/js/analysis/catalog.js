@@ -201,7 +201,7 @@ const STATS = [
   [/puntos de tarjetas/, 'cards'],
   [/tarjetas? rojas?/, 'reds'],
   [/tarjeta|amonestacion/, 'cards'],
-  [/corner|corneres|tiros? de esquina/, 'corners'],
+  [/corner|corneres|tiros? de esquina|\besquinas\b/, 'corners'],
   [/tiros al arco|remates a puerta|tiros a puerta|disparos a puerta|disparos a gol|disparos al arco/, 'shots_on'],
   [/tiros a porteria/, 'sog'],
   [/remates totales|tiros totales|disparos totales|total de disparos|\bdisparos\b/, 'shots'],
@@ -308,7 +308,7 @@ function scopeOf(name, sport) {
   if (per && !/con mayor puntuacion|cada cuarto|todos los/.test(name)) return `p${ORD[per[1]] || Number(per[1])}`;
   if (/primer cuarto/.test(name)) return 'p1';
   // Mitades.
-  if (/primer tiempo\s*\/\s*tiempo completo|medio tiempo\s*\/\s*tiempo completo|primer tiempo o tiempo completo/.test(name)) return 'ft';
+  if (/primer tiempo\s*\/\s*tiempo completo|medio tiempo\s*\/\s*tiempo completo|(primer tiempo|1ra mitad|primera mitad) o tiempo completo/.test(name)) return 'ft';
   if (/mitad\s*\/\s*final|descanso\s*\/\s*final/.test(name)) return 'ft';
   if (/primer tiempo|1er tiempo|medio tiempo|primera mitad|\b1(ra|a)? mitad|\b1 mitad|1ra parte/.test(name)) return 'h1';
   if (/segundo tiempo|2do tiempo|segunda mitad|\b2(da|a)? mitad|\b2 mitad/.test(name)) return 'h2';
@@ -513,7 +513,7 @@ function typeFromName(name, sport) {
   if (/primer tiempo\s*\/\s*tiempo completo|medio tiempo\s*\/\s*tiempo completo|tarjetas de medio tiempo\/tiempo completo|primer tiempo\/tiempo completo corners|mitad\s*\/\s*final|descanso\s*\/\s*final/.test(name)) return 'HTFT';
   if (/ y mas\/menos| con mas\/menos|& total de|y total de|ganador del partido y mas\/menos|ganador & total|ganador y total|resultado & ambos|ambos anotan y mas|ambos equipos anotan & total|resultado del partido \/ ambos|doble oportunidad \/ ambos|primer equipo en anotar & |ganador del mapa &|ganador del partido & ganador del mapa|periodo 1 - resultado & resultado|gana & partido sobrepasa|ganador & (local|visitante) total|ganador del set y total/.test(name)) return 'AND';
   if (/ambos equipos anotan o mas/.test(name)) return 'BTTSOVER';
-  if (/ o ambos equipos anotan| o goles totales|resultado primer tiempo o tiempo completo/.test(name)) return 'OR';
+  if (/ o ambos equipos anotan| o goles totales|resultado primer tiempo o tiempo completo|^(1ra mitad|primera mitad|primer tiempo) o tiempo completo$/.test(name)) return 'OR';
   if (/tarjeta roja (y|o) penal/.test(name)) return 'REDPEN';
   if (/ambos equipos anotan en el primer tiempo\s*\/\s*segundo tiempo/.test(name)) return 'BTTSHALVES';
   if (/ambos equipos anotan o mas/.test(name)) return 'BTTSOVER';
@@ -527,7 +527,7 @@ function typeFromName(name, sport) {
   if (/cualquier equipo gana por \d/.test(name)) return 'MRGYN';
   if (/hora del proximo gol/.test(name)) return 'FGT';
   if (/tiempo del primer gol/.test(name)) return 'FGT';
-  if (/goles exactos|rango(?! de resultados)|^total de corners$/.test(name)) return 'CNT';
+  if (/goles exactos|rango(?! de resultados)|^total de corners$|multigoles|tarjetas exactas|(corners|tiros de esquina) exactos|^goles en el (primer|segundo) tiempo$/.test(name)) return 'CNT';
   if (/cantidad de sets en el partido|gana exactamente|goles exactos/.test(name)) return 'CNT';
   if (/3-way total|3 opciones|tres opciones/.test(name)) return 'OU3';
   if (/handicap.*(triple|- triples|3 opciones|tres opciones)|handicap resultado del partido|handicap - triple|- triples|handicap 1x2/.test(name)) return 'HCP3';
@@ -539,7 +539,7 @@ function typeFromName(name, sport) {
   if (/(gol|tarjeta|anotacion|carrera).*(antes|despues|luego) del? (minuto )?\d|primer gol antes|gol anotado despues|gol anotado entre/.test(name) && !/hora del|proximo gol antes/.test(name)) return 'WINDOW';
   if (/proximo gol|primer equipo en anotar|primer break|proximo equipo en recibir la tarjeta roja|\bprimer gol$|^primer (corner|tiro de esquina)$|^primera tarjeta$|^equipo del siguiente corner\W+corner 1\W*$|proxima amonestacion 1$/.test(name)) return 'FIRST';
   if (/ultimo equipo en anotar|ultimo en anotar|^ultimo gol$|ultimo equipo con tarjeta|^ultima tarjeta|^ultimo (corner|tiro de esquina)/.test(name)) return 'LAST';
-  if (/tiempo con mas|tiempo con puntuacion mas alta|medio tiempo con mas|cuarto con mayor|periodo con mayor|entrada de mayor|set con la mayoria/.test(name)) return 'PMAX';
+  if (/tiempo con mas|tiempo con puntuacion mas alta|medio tiempo con mas|mitad con mas|cuarto con mayor|periodo con mayor|entrada de mayor|set con la mayoria/.test(name)) return 'PMAX';
   if (/equipo con la mayor puntuacion en un cuarto|tiempo - equipo con mayor puntuacion|highest scoring inning/.test(name)) return 'MAXPER';
   if (/gana todos|ganar todos|ganar? ambos tiempos|ganar? ambas mitades|gana cada cuarto|equipo que gana ambos tiempos|ganador de (todos los|cada|ambos|ambas) (cuartos?|periodos?|tiempos?|mitades|mitad)/.test(name)) return 'WINALL';
   if (/gana cualquier(a)? (de los tiempos|periodo)/.test(name)) return 'WINANY';
@@ -558,7 +558,8 @@ function typeFromName(name, sport) {
 // Devuelve { spec, outcomes: [{ sel, line, price, label }] }, o { unsupported, reason }, o null (ignorar).
 export function parseMarket(rawName, selections = [], ctx = {}) {
   const sport = ctx.sport || 'football';
-  const name = localize(rawName, ctx.home, ctx.away);
+  // "(Excluyendo tiempo extra)" = tiempo reglamentario.
+  const name = localize(rawName, ctx.home, ctx.away).replace(/[([]?\b(excluyendo|sin|excl)\b\.? (el )?(tiempo extra|prorroga)[)\]]?/g, 'tiempo reg');
   if (/super ?cuota|supercuota|boost|mejorada|cuota aumentada/.test(name)) return null;
   if (OUTRIGHT.test(name) || ['cricket', 'cycling', 'motorsport'].includes(sport) || (sport === 'snooker' && !sideLike(selections, ctx))) return unsupported('outright');
   if (sport === 'basketball') {
@@ -716,7 +717,14 @@ export function parseMarket(rawName, selections = [], ctx = {}) {
         break;
       }
       for (const s of sels) {
-        const t = clean(s.text).replace(/^no hay goles?$|^sin goles$/, '0').replace(/\b(sets?|goles?|gol|juegos|games|puntos)\b/g, '').trim();
+        const t = clean(s.text)
+          .replace(/^no hay goles?$|^sin goles$/, '0')
+          .replace(/\b(sets?|goles?|gol|juegos|games|puntos|tarjetas?|corners?)\b/g, '')
+          .trim()
+          // Multigoles: "Menos de 2" = 0-1, "2 o 3" = 2-3, "Más de 3" = 4+.
+          .replace(/^menos de (\d+)$/, (m, n) => `0-${Number(n) - 1}`)
+          .replace(/^(\d+) o (\d+)$/, '$1-$2')
+          .replace(/^mas de (\d+)$/, (m, n) => `${Number(n) + 1}+`);
         let sel = null;
         if (/^\d+$/.test(t)) sel = t;
         else if (/^\d+\s*-\s*\d+$/.test(t)) sel = t.replace(/\s/g, '');
@@ -758,12 +766,13 @@ export function parseMarket(rawName, selections = [], ctx = {}) {
     }
     case 'PMAX': {
       const group = /cuarto/.test(name) ? 'periods' : /periodo/.test(name) ? 'periods' : /entrada/.test(name) ? 'innings' : /set/.test(name) ? 'sets12' : 'halves';
-      const spec = { ...base, t: 'PMAX', scope: group };
+      // Por equipo ("Local: Mitad con más goles Equipo"): sus goles en cada mitad.
+      const spec = { ...base, t: 'PMAX', scope: group, ...(group === 'halves' && team ? { team } : {}) };
       for (const s of sels) {
         const t = clean(s.text);
         let sel = null;
-        if (/empate|equal|igual/.test(t)) sel = 'tie';
-        else if (group === 'halves') sel = /primer/.test(t) ? 'h1' : /segundo/.test(t) ? 'h2' : null;
+        if (/empate|equal|igual|^ningun[oa]?$/.test(t)) sel = 'tie';
+        else if (group === 'halves') sel = /primer|^1(ra|er|a|o)?\b/.test(t) ? 'h1' : /segund|^2(da|do|a|o)?\b/.test(t) ? 'h2' : null;
         else if (group === 'sets12') sel = /primer/.test(t) ? 's1' : /segundo/.test(t) ? 's2' : null;
         else {
           const k = ORD[t.split(' ')[0]] || num(t);
@@ -1067,7 +1076,7 @@ function parseCombo(name, sels, base, sport, type, out, add) {
         { spec: { ...base, t: 'DC', scope: 'h1' }, sel: dcOf(a) },
         { spec: { ...base, t: 'DC' }, sel: dcOf(b) },
       ];
-    } else if (/resultado primer tiempo o tiempo completo/.test(name)) {
+    } else if (/resultado primer tiempo o tiempo completo|^(1ra mitad|primera mitad|primer tiempo) o tiempo completo$/.test(name)) {
       const side = sideOf(t);
       parts = [
         { spec: { ...base, t: '1X2', scope: 'h1' }, sel: side },

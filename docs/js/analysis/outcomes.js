@@ -374,9 +374,15 @@ function evalSpec(spec, sel, line, rec) {
       return result(first.min >= Number(a) && (b === '' || first.min < Number(b)));
     }
     case 'PMAX': {
-      const ps = stat === 'score' || stat === 'games' ? periodsOf(rec, scope) : null;
+      // Goles o juegos por periodo; córners, tarjetas... por mitad (si hay datos de cada mitad).
+      let ps = stat === 'score' || stat === 'games' ? periodsOf(rec, scope) : null;
+      if (!ps && scope === 'halves') {
+        const h1 = qty(rec, stat, 'h1');
+        const h2 = qty(rec, stat, 'h2');
+        ps = h1 && h2 ? [h1, h2] : null;
+      }
       if (!ps) return null;
-      const totals = ps.map((p) => p[0] + p[1]);
+      const totals = ps.map((p) => (team === 'home' ? p[0] : team === 'away' ? p[1] : p[0] + p[1]));
       const max = Math.max(...totals);
       const winners = totals.flatMap((x, i) => (x === max ? [i] : []));
       const codes = scope === 'halves' ? ['h1', 'h2'] : scope === 'sets12' ? ['s1', 's2'] : scope === 'innings' ? ps.map((_, i) => `i${i + 1}`) : ps.map((_, i) => `p${i + 1}`);

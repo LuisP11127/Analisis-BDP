@@ -275,3 +275,20 @@ test('«Ganador de todos los cuartos» y «Ambos anotan en todos los periodos» 
   assert.equal(M(h, 'Periodo 2 - Ambos equipos anotan', ['Sí', 'No']), 'BTTS@p2');
   assert.equal(M(h, 'Ambos equipos anotan  2+ Goles', ['Sí', 'No']), 'BTTS#2');
 });
+
+test('Apuesta Total: multigoles, mitad con más goles del equipo, tarjetas exactas, 1ra mitad o final, sin tiempo extra', () => {
+  const f = { sport: 'football', home: 'Frosinone', away: 'SS Lazio' };
+  const M = (ctx, name, sels) => {
+    const r = parseMarket(name, sels.map((n, i) => ({ name: n, price: 1.5 + i })), ctx);
+    return r?.unsupported ? `NO:${r.unsupported}` : r.outcomes.map((o) => `${o.market} ${o.sel}`).join(', ');
+  };
+  assert.equal(M(f, 'Multigoles (Rango de goles)', ['Menos de 2 goles', '2 o 3 goles', 'Más de 3 goles']), 'CNT 0-1, CNT 2-3, CNT 4+');
+  assert.equal(M(f, 'Frosinone: Mitad con más goles Equipo', ['1ra Mitad', 'Ninguno', '2da Mitad']), 'PMAX@halves:home h1, PMAX@halves:home tie, PMAX@halves:home h2');
+  assert.equal(M(f, 'Mitad con más esquinas', ['Empate', '1ra Mitad', '2da Mitad']), 'PMAX.corners@halves tie, PMAX.corners@halves h1, PMAX.corners@halves h2');
+  assert.equal(M(f, 'SS Lazio: Tarjetas exactas', ['0', '1', '3+']), 'CNT.cards:away 0, CNT.cards:away 1, CNT.cards:away 3+');
+  assert.equal(M(f, 'Goles en el segundo tiempo', ['No hay goles', '1 Gol', '3+ Goles']), 'CNT@h2 0, CNT@h2 1, CNT@h2 3+');
+  // "1ra mitad o tiempo completo" no es el 1X2 de la 1.ª mitad (se gana con cualquiera de los dos).
+  assert.equal(M(f, '1ra mitad o tiempo completo', ['Frosinone']), 'OR 1X2@h1~home~+1X2~home~');
+  const h = { sport: 'ice-hockey', home: 'Tampa Bay Lightning', away: 'Calgary Flames' };
+  assert.equal(M(h, 'Total de Goles (Excluyendo Tiempo Extra)', ['Más de 6.5', 'Menos de 6.5']), 'OU@reg over, OU@reg under');
+});

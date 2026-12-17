@@ -27,8 +27,13 @@ const EXTRA_COUNTRIES = {
   'saudi arabia': 'sa', 'arabia saudi': 'sa', 'arabia saudita': 'sa', kosovo: 'xk', 'faroe islands': 'fo', 'islas feroe': 'fo',
 };
 
+// Letras que no se separan con NFD ("Nordsjælland", "København", "Łódź").
+const LETTERS = { æ: 'ae', ø: 'o', ł: 'l', đ: 'd', ß: 'ss', œ: 'oe', ı: 'i', þ: 'th', ð: 'd' };
+
 export function basicNorm(s = '') {
   return String(s)
+    .toLowerCase()
+    .replace(/[æøłđßœıþð]/g, (c) => LETTERS[c])
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
@@ -80,8 +85,46 @@ function englishCollege(s) {
 
 // Palabras clave de un nombre de equipo: sin artículos ni siglas genéricas,
 // con marcas de categoría (femenino, sub-21, reserva) separadas.
+// Clubes y ciudades que Flashscore y Apuesta Total dan en español y las casas
+// en su idioma (o al revés): se llevan a una misma forma.
+const SAME_NAME = [
+  [/\b(estrella roja( de belgrado)?|crvena zvezda|red star( belgrade)?)\b/g, 'crvenazvezda'],
+  [/\b(marsella|marseille)\b/g, 'marseille'],
+  [/\b(napoles|napoli)\b/g, 'napoli'],
+  [/\b(copenhague|copenhagen|kobenhavn)\b/g, 'copenhagen'],
+  [/\b(bolonia|bologna)\b/g, 'bologna'],
+  [/\b(estrasburgo|strasbourg)\b/g, 'strasbourg'],
+  [/\b(bucarest|bucharest|bucuresti)\b/g, 'bucuresti'],
+  [/\b(munich|munchen|muenchen)\b/g, 'munich'],
+  [/\b(colonia|koln|koeln|cologne)\b/g, 'koln'],
+  [/\b(lisboa|lisbon)\b/g, 'lisboa'],
+  [/\b(atenas|athens)\b/g, 'athens'],
+  [/\b(praga|praha|prague)\b/g, 'praha'],
+  [/\b(varsovia|warszawa|warsaw)\b/g, 'warszawa'],
+  [/\b(belgrado|beograd|belgrade)\b/g, 'beograd'],
+  [/\b(estambul|istanbul)\b/g, 'istanbul'],
+  [/\b(brujas|brugge|bruges)\b/g, 'brugge'],
+  [/\b(amberes|antwerp|antwerpen)\b/g, 'antwerp'],
+  [/\b(basilea|basel|bale)\b/g, 'basel'],
+  [/\b(ginebra|geneve|geneva)\b/g, 'geneve'],
+  [/\b(viena|wien|vienna)\b/g, 'wien'],
+  [/\b(salzburgo|salzburg)\b/g, 'salzburg'],
+  [/\b(friburgo|freiburg)\b/g, 'freiburg'],
+  [/\b(hamburgo|hamburg)\b/g, 'hamburg'],
+  [/\b(maguncia|mainz)\b/g, 'mainz'],
+  [/\b(nimega|nijmegen)\b/g, 'nijmegen'],
+  [/\b(turin|torino)\b/g, 'torino'],
+  [/\b(genova|genoa)\b/g, 'genoa'],
+  [/\b(milan|milano)\b/g, 'milan'],
+  [/\b(florencia|fiorentina)\b/g, 'fiorentina'],
+  [/\b(moscu|moskva|moscow)\b/g, 'moskva'],
+  [/\b(kiev|kyiv)\b/g, 'kyiv'],
+  [/\b(oporto|porto)\b/g, 'porto'],
+];
+
 export function nameTokens(name) {
   let s = basicNorm(name).replace(/\b(?:u|sub)\s?(\d{2})\b/g, 'u$1');
+  for (const [re, to] of SAME_NAME) s = s.replace(re, to);
   const words = s.split(' ').filter(Boolean);
   const markers = [];
   const rest = [];
@@ -156,10 +199,19 @@ export function matchEvent(ev, list, { toleranceMin = 20, minScore = 0.55 } = {}
     const aa = teamSimilarity(ev.away, item.away);
     const ha = teamSimilarity(ev.home, item.away);
     const ah = teamSimilarity(ev.away, item.home);
-    const swapped = Math.min(ha, ah) > Math.min(hh, aa);
-    const [s1, s2] = swapped ? [ha, ah] : [hh, aa];
-    if (Math.min(s1, s2) < 0.4) continue;
-    const score = (s1 + s2) / 2 - dt / 600;
+    let swapped = Math.min(ha, ah) > Math.min(hh, aa);
+    let [s1, s2] = swapped ? [ha, ah] : [hh, aa];
+    let score;
+    if (Math.min(s1, s2) >= 0.4) score = (s1 + s2) / 2 - dt / 600;
+    else {
+      // Un equipo con el mismo nombre y a la misma hora: el otro puede venir
+      // escrito de otra forma ("Univ. Craiova" / "Universitatea Craiova").
+      // Solo con el equipo en el mismo lado (local con local).
+      swapped = false;
+      [s1, s2] = [hh, aa];
+      if (!(Math.max(s1, s2) >= 0.95 && dt <= 5)) continue;
+      score = (Math.max(s1, s2) + 0.4) / 2 - 0.05 - dt / 600;
+    }
     if (score >= minScore && (!best || score > best.score)) best = { item, score, swapped };
   }
   return best;

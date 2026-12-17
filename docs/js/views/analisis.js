@@ -30,7 +30,8 @@ function sourceChip(id, s) {
   const m = s.markets;
   if (m) {
     const parts = [[m.ok, 'analizados'], [m.player, 'de jugador'], [m.outright, 'de torneo'], [m.special, 'especiales sin datos'], [m.unknown, 'sin reconocer']].filter(([n]) => n);
-    title = `Mercados: ${parts.map(([n, t]) => `${n} ${t}`).join(' · ')}${s.pages ? ` · páginas de partido abiertas: ${s.pages}` : ''}`;
+    const unknown = Object.entries(m.unknownNames || {}).map(([n, k]) => `${n} (${k})`);
+    title = `Mercados: ${parts.map(([n, t]) => `${n} ${t}`).join(' · ')}${s.pages ? ` · páginas de partido abiertas: ${s.pages}` : ''}${s.pagesMissing ? ` · sin todos sus mercados: ${s.pagesMissing}` : ''}${unknown.length ? `\nSin reconocer: ${unknown.join(' · ')}` : ''}`;
   }
   return h('span', { class: 'chip ok', title }, `${SOURCE_NAMES[id]}${extra}${s.published ? ' (publicadas)' : ''}`);
 }

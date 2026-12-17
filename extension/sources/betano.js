@@ -310,6 +310,12 @@ const LEAGUE_ALIAS = {
   'admiralbet aba league': 'liga adriatica',
   'laliga 2': 'segunda division',
   'lnb|argentina': 'liga nacional',
+  // Varias opciones: vale la que mejor coincida con alguna liga de Betano.
+  'saudi professional league': ['saudi pro league', 'pro league', 'liga profesional', 'saudi professional league', 'roshn saudi league', 'saudi league'],
+  'jupiler pro league': ['jupiler pro league', 'pro league', 'primera division a', 'first division a'],
+  'primavera 1': ['primavera 1', 'primavera', 'campeonato primavera', 'campionato primavera'],
+  hnl: ['hnl', 'prva hnl', 'supersport hnl', 'primera division'],
+  premiership: ['premiership', 'premier league'],
 };
 
 // País en el formato de Betano ("ESTADOS UNIDOS", "USA" -> "ee uu"; Sofascore
@@ -318,7 +324,7 @@ const COUNTRY = {
   'estados unidos': 'ee uu', usa: 'ee uu', 'united states': 'ee uu', spain: 'espana', england: 'inglaterra', italy: 'italia',
   germany: 'alemania', france: 'francia', brazil: 'brasil', netherlands: 'paises bajos', turkey: 'turquia', scotland: 'escocia',
   mexico: 'mexico', belgium: 'belgica', greece: 'grecia', sweden: 'suecia', norway: 'noruega', denmark: 'dinamarca',
-  croatia: 'croacia', ukraine: 'ucrania', 'saudi arabia': 'arabia saudi', 'gran bretana': 'reino unido', 'great britain': 'reino unido',
+  croatia: 'croacia', ukraine: 'ucrania', 'saudi arabia': 'arabia saudi', 'arabia saudita': 'arabia saudi', 'gran bretana': 'reino unido', 'great britain': 'reino unido',
   'united kingdom': 'reino unido', peru: 'peru', colombia: 'colombia', argentina: 'argentina', portugal: 'portugal',
 };
 const INTL = /^(europa|europe|mundial|world|international|internacional|africa|asia|america|sudamerica|south america|oceania|norte centroamerica y caribe|north central america|campeonatos)$/;
@@ -344,7 +350,9 @@ const words = (s) =>
 export function leagueScore(want, l) {
   const base = String(want.league || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(' - ')[0].trim();
   const wantCountry = countryKey(want.country);
-  const target = words(LEAGUE_ALIAS[`${base}|${wantCountry}`] || LEAGUE_ALIAS[base] || base);
+  const alias = want.alias ? base : LEAGUE_ALIAS[`${base}|${wantCountry}`] || LEAGUE_ALIAS[base] || base;
+  if (Array.isArray(alias)) return Math.max(0, ...alias.map((league) => leagueScore({ ...want, league, alias: true }, l)));
+  const target = words(alias);
   if (!target.length) return 0;
   // Nombre de Betano y su ruta sin el id final (/inglaterra/premier-league/1/ -> inglaterra premier league).
   const path = l.url ? new URL(l.url, BASE).pathname.replace(/\/[0-9]+g?\/?$/, '/') : '';
@@ -363,7 +371,7 @@ export function leagueScore(want, l) {
   return 1 + (sameCountry ? 0.25 : 0) - 0.05 * extra;
 }
 
-const MAX_LEAGUES = 12; // ligas por deporte que se piden a la API
+const MAX_LEAGUES = 40; // ligas por deporte que se piden a la API
 const MAX_MARKET_TYPES = 5; // tipos de mercado extra por liga (más/menos, doble oportunidad, ambos anotan...)
 // La API de una liga trae solo el mercado principal; los demás se piden con bt=<tipo>
 // (los tipos están en data.parentMarkets[].markets[].type: overunder, doublechance...).
@@ -423,7 +431,9 @@ export async function getOdds({ sport = 'football', leagues = [] } = {}) {
       const sportData = await fetchInTab(page, apiOf(`/sport/${PATHS[sport] || 'futbol'}/`));
       all = leaguesOf(sportData?.data);
       const chosen = chooseLeagues(uniq, all);
-      for (const l of chosen.slice(0, MAX_LEAGUES)) {
+      // Varias ligas a la vez (antes se abrían solo 12: con 18 ligas de fútbol
+      // quedaban fuera la Bundesliga, Bélgica, Croacia...).
+      const openLeague = async (l) => {
         try {
           const first = await fetchInTab(page, apiOf(l.url));
           addEvents(first, `${l.name} (${l.region})`);
@@ -437,7 +447,12 @@ export async function getOdds({ sport = 'football', leagues = [] } = {}) {
         } catch (e) {
           attempts.push({ via: l.url, error: e.message });
         }
-      }
+      };
+      const queue = chosen.slice(0, MAX_LEAGUES);
+      await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+        while (queue.length) await openLeague(queue.shift());
+      }));
+      if (chosen.length > MAX_LEAGUES) attempts.push({ via: 'ligas', error: `${chosen.length - MAX_LEAGUES} ligas sin abrir (máximo ${MAX_LEAGUES})` });
       leaguesInfo = {
         pedidas: uniq.map((l) => `${l.league} (${l.country})`),
         abiertas: chosen.map((c) => `${c.want} → ${c.name} (${c.region}) ${c.url}`),
