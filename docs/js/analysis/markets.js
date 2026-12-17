@@ -167,7 +167,15 @@ function offersFromBookmaker(source, markets, other, ev, swapped, stats) {
     }
     if (!r) continue;
     if (r.unsupported) {
-      if (stats) stats[r.unsupported] = (stats[r.unsupported] || 0) + 1;
+      if (stats) {
+        stats[r.unsupported] = (stats[r.unsupported] || 0) + 1;
+        // Nombres de los no reconocidos (con los equipos como LOCAL/VISITA) para revisarlos.
+        if (r.unsupported === 'unknown') {
+          const name = String(m.name || '').split(other.home || '\u0000').join('LOCAL').split(other.away || '\u0000').join('VISITA');
+          const names = (stats.unknownNames ||= {});
+          names[name] = (names[name] || 0) + 1;
+        }
+      }
       continue;
     }
     if (stats) stats.ok = (stats.ok || 0) + 1;

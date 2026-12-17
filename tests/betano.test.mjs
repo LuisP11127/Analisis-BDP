@@ -37,6 +37,11 @@ test('Betano: liga de cada partido por nombre y país', () => {
   // Nombres distintos en Betano y en inglés (Sofascore).
   assert.equal(pick('LaLiga Hypermotion', 'ESPAÑA'), '/sport/futbol/espana/segunda-division/10000/');
   assert.equal(pick('Premier League', 'England'), '/sport/futbol/inglaterra/premier-league/1/');
+  // Varias formas posibles del nombre en Betano (Arabia Saudita, Bélgica).
+  const more = [...all, { name: 'Saudi Pro League', region: 'Arabia Saudita', url: '/sport/futbol/arabia-saudita/saudi-pro-league/123/' }, { name: 'Pro League', region: 'Bélgica', url: '/sport/futbol/belgica/pro-league/30/' }];
+  const pick2 = (league, country) => chooseLeagues([{ league, country }], more)[0]?.url || null;
+  assert.equal(pick2('Saudi Professional League', 'ARABIA SAUDÍ'), '/sport/futbol/arabia-saudita/saudi-pro-league/123/');
+  assert.equal(pick2('Jupiler Pro League', 'BÉLGICA'), '/sport/futbol/belgica/pro-league/30/');
 });
 
 test('Betano: partidos reales de su API se leen con sus líneas', async () => {

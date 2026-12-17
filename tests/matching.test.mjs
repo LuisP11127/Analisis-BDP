@@ -57,3 +57,19 @@ test('clubes con nombre de país y universidades traducidas', async () => {
   assert.ok(ok('Peru', 'Chile', 'Perú', 'Chile'));
   assert.ok(!ok('Andorra', 'Mallorca', 'Andorra la Vella', 'Sevilla'));
 });
+
+test('emparejado: nombres en español frente al de la casa, letras nórdicas y un solo equipo igual a la misma hora', async () => {
+  const { matchEvent } = await import('../docs/js/analysis/matching.js');
+  const t = Date.parse('2026-12-17T20:00:00Z');
+  const ev = (h, a) => ({ start: t, home: { name: h }, away: { name: a } });
+  const it = (h, a, dt = 0) => ({ start: t + dt * 60000, home: h, away: a });
+  const pair = (e, l) => matchEvent(e, l, { toleranceMin: 25 })?.item?.home || null;
+  assert.equal(pair(ev('Estrella Roja', 'Trabzonspor'), [it('FK Crvena Zvezda', 'Trabzonspor')]), 'FK Crvena Zvezda');
+  assert.equal(pair(ev('Nordsjaelland', 'KuPS'), [it('FC Nordsjælland', 'KuPS Kuopio')]), 'FC Nordsjælland');
+  assert.equal(pair(ev('Lyon', 'Marsella'), [it('Olympique Lyonnais', 'Olympique Marseille')]), 'Olympique Lyonnais');
+  assert.equal(pair(ev('Univ. Craiova', 'Copenhague'), [it('Universitatea Craiova', 'FC København')]), 'Universitatea Craiova');
+  // Sin falsos: otro partido a la misma hora con un nombre parecido, o el equipo del otro lado.
+  assert.equal(pair(ev('Inter', 'Napoli'), [it('Inter Miami', 'Orlando City')]), null);
+  assert.equal(pair(ev('Real Madrid', 'Getafe'), [it('Barcelona', 'Real Madrid')]), null);
+  assert.equal(pair(ev('Real Madrid', 'Getafe'), [it('Real Madrid', 'Barcelona', 120)]), null);
+});
