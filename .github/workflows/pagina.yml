@@ -2,7 +2,7 @@ name: Página
 
 # Publica la página (docs/ → GitHub Pages) con los datos automáticos al día:
 # partidos y resultados de Flashscore, cuotas de Apuesta Total y xG de
-# Understat (scripts/collect-data.mjs → data/fuente/). Corre cada 2 horas para
+# Understat (scripts/collect-data.mjs → data/fuente/). Corre cada 8 horas para
 # que la página funcione en el celular y en la PC sin la extensión.
 # Solo despliega si GitHub Pages está activado con «Source: GitHub Actions».
 on:
@@ -16,7 +16,7 @@ on:
       - extension/sources/**
       - .github/workflows/pagina.yml
   schedule:
-    - cron: "7 */2 * * *" # cada 2 horas (UTC)
+    - cron: "30 0,8,16 * * *" # cada 8 horas: 00:30, 08:30 y 16:30 UTC = 19:30, 03:30 y 11:30 en Lima
   workflow_dispatch:
 
 permissions:

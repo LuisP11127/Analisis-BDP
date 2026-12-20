@@ -498,7 +498,7 @@ export async function updateResults({ onProgress = () => {} } = {}) {
     if (due(leg) && needsRecord(leg.market)) detailIds.add(leg.eventId);
   }
   for (const { file } of rowFiles) for (const r of file.rows) if (r.y == null && needsRecord(r.market)) (detailIds.add(r.eventId), sports.set(r.eventId, r.sport));
-  // Partidos automáticos (Flashscore): resultados publicados cada 2 horas.
+  // Partidos automáticos (Flashscore): resultados publicados cada 8 horas.
   const auto = list.filter(provider.isAuto);
   const starts = new Map();
   for (const leg of legs) starts.set(leg.eventId, leg.start);
@@ -551,7 +551,7 @@ export async function updateResults({ onProgress = () => {} } = {}) {
     if (!results[id].record.final && res.score) results[id].record.final = [res.score.home, res.score.away];
   }
 
-  // Props de jugador (NBA): fichas de ESPN publicadas cada 2 horas.
+  // Props de jugador (NBA): fichas de ESPN publicadas cada 8 horas.
   const isPlayer = (x) => String(x.market).startsWith('PL.');
   const plLegs = legs.filter((l) => due(l) && isPlayer(l));
   const plRows = rowFiles.flatMap(({ file }) => file.rows.filter((r) => r.y == null && r.start < now - GRACE_MS && isPlayer(r)));

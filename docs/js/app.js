@@ -236,7 +236,7 @@ app.setOnlyOdds = (on) => {
   LS.set('bdp:solo-cuotas', on);
 };
 
-// Partidos automáticos (publicados cada 2 horas): hoy y mañana.
+// Partidos automáticos (publicados cada 8 horas): hoy y mañana.
 async function loadAuto(sport, force) {
   const day = await provider.loadDay(app.state.date, sport, { force });
   if (!day) {

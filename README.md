@@ -115,7 +115,7 @@ todos los mercados de cada partido a Betano y el token de GitHub se cambian en
 3. Marca partidos o ligas y pulsa **Análisis estadístico**, **Análisis red
    neuronal** o **Ambos análisis**. Cada análisis se guarda solo en el historial.
 4. Al día siguiente, en **Historial**, pulsa **Actualizar resultados**. Los
-   partidos automáticos se liquidan con los resultados publicados (cada 2 horas);
+   partidos automáticos se liquidan con los resultados publicados (cada 8 horas);
    los de Sofascore necesitan la extensión.
 
 ### Guardar en GitHub
@@ -148,7 +148,7 @@ la página suma Sofascore (cualquier día) y Betano. Instrucciones en
 
 En el repositorio: **Settings → Pages → Build and deployment → Source: GitHub
 Actions**. El workflow **Página** (`.github/workflows/pagina.yml`) publica
-`docs/` junto con los datos automáticos cada 2 horas y cada vez que cambia la
+`docs/` junto con los datos automáticos cada 8 horas y cada vez que cambia la
 página en `main`. Para publicar en el momento: **Actions → Página → Run
 workflow**.
 

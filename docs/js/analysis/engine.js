@@ -3,7 +3,7 @@
 //     cuotas de referencia, vía la extensión) o de los datos automáticos que
 //     publica GitHub Actions (partidos "fs:" de Flashscore: últimos partidos y H2H).
 //  2) Cuotas de Apuesta Total y Betano (emparejando cada partido). Sin la
-//     extensión se usan las cuotas de Apuesta Total publicadas cada 2 horas.
+//     extensión se usan las cuotas de Apuesta Total publicadas cada 8 horas.
 //  3) xG de Understat (fútbol, 5 grandes ligas).
 //  4) Probabilidad del modelo + probabilidad del mercado -> probabilidad base.
 //  5) Red neuronal (opcional): corrige la probabilidad base.
@@ -276,7 +276,7 @@ async function understatXg(events, sources, progress) {
 }
 
 // Noticias de Flashscore, ESPN y FotMob (con la extensión, al momento; sin
-// ella, las publicadas cada 2 horas). Solo las usa la red neuronal.
+// ella, las publicadas cada 8 horas). Solo las usa la red neuronal.
 async function loadArticles(withExt, sources, progress) {
   progress('Noticias: Flashscore, ESPN y FotMob', 0.84);
   const articles = [];
@@ -580,7 +580,7 @@ export async function analyzeMany(events, { methods = ['estadistico'], settings 
   }
   if (auto.some((e) => xg.has(e.id))) sources.understat ||= { ok: true, matched: auto.filter((e) => xg.has(e.id)).length };
 
-  // Props de jugador de la NBA: últimos partidos de cada jugador (ESPN, publicados cada 2 horas).
+  // Props de jugador de la NBA: últimos partidos de cada jugador (ESPN, publicados cada 8 horas).
   const basket = pending.filter((e) => e.sport === 'basketball' && (offers.get(e.id) || published.get(e.id)?.offers || []).some((o) => o.market.startsWith('PL.')));
   if (basket.length) {
     onProgress('ESPN: últimos partidos de los jugadores', 0.83);
