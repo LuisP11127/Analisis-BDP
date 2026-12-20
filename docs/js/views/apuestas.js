@@ -336,7 +336,7 @@ export class ApuestasView {
     if (s.view === 'mis') return this.myBets();
     if (s.status === 'loading' && !s.rows) return h('div', { class: 'empty' }, 'Cargando partidos y cuotas…');
     if (s.status === 'error') return h('div', { class: 'banner warn' }, `No se pudieron leer los partidos: ${s.error}`);
-    if (s.sports && !s.sports.length) return h('div', { class: 'empty' }, 'Todavía no hay cuotas publicadas para hoy ni mañana. GitHub Actions las publica cada 2 horas.');
+    if (s.sports && !s.sports.length) return h('div', { class: 'empty' }, 'Todavía no hay cuotas publicadas para hoy ni mañana. GitHub Actions las publica cada 8 horas.');
     if (s.open) {
       const row = s.rows?.find((r) => r.ev.id === s.open);
       if (row) return this.eventPage(row);

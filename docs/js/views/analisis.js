@@ -10,7 +10,7 @@ const UNITS = { simulacion: 'selecciones', noticias: 'noticias' };
 const TITLES = {
   simulacion: 'Mercados sin modelo propio (mitades, córners, marcador exacto...) estimados simulando el partido',
   noticias: 'Noticias de Flashscore, ESPN y FotMob: solo las usa la red neuronal',
-  jugadores: 'Últimos partidos de cada jugador y parte médico (ESPN, publicados cada 2 horas): props de jugador',
+  jugadores: 'Últimos partidos de cada jugador y parte médico (ESPN, publicados cada 8 horas): props de jugador',
 };
 const MODE = { 'direct-api': 'directo', direct: 'directo', tab: 'pestaña', navigate: 'navegando' };
 const PRICE_SHORT = { apuestatotal: 'AT', betano: 'Betano', sofascore: 'Sofascore' };
@@ -25,7 +25,7 @@ function sourceChip(id, s) {
   if (!s) return null;
   if (!s.ok) return h('span', { class: 'chip err', title: s.error || '' }, `${SOURCE_NAMES[id]}: error`);
   const extra = s.matched != null ? ` · ${s.matched} ${UNITS[id] || 'partidos'}` : s.mode ? ` · ${MODE[s.mode] || s.mode}` : '';
-  let title = TITLES[id] || (s.published ? 'Cuotas publicadas por GitHub Actions (cada 2 horas)' : s.generated ? `Datos publicados el ${fmtDateTime(Date.parse(s.generated))}` : '');
+  let title = TITLES[id] || (s.published ? 'Cuotas publicadas por GitHub Actions (cada 8 horas)' : s.generated ? `Datos publicados el ${fmtDateTime(Date.parse(s.generated))}` : '');
   // Casas: cuántos mercados se leyeron y cuántos no se analizan (de jugador, de torneo...).
   const m = s.markets;
   if (m) {
