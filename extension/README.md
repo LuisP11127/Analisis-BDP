@@ -5,7 +5,7 @@ con tu conexión de Perú. Así funcionan también los sitios que bloquean a los
 (Sofascore) o a quien no está en Perú (Betano).
 
 Es opcional: sin ella la página funciona en el celular y en la PC con los datos
-automáticos (Flashscore y Apuesta Total, actualizados cada 2 horas). Con ella se suman
+automáticos (Flashscore y Apuesta Total, actualizados cada 8 horas). Con ella se suman
 Sofascore (cualquier día) y Betano.
 
 | Fuente | Qué aporta | ¿Funciona desde servidores de GitHub? |

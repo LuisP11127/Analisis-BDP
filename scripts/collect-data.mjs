@@ -1,5 +1,5 @@
 // Recolecta los datos que usa la página sin extensión. Corre en GitHub Actions
-// cada 2 horas y escribe en <salida>/data/fuente/:
+// cada 8 horas y escribe en <salida>/data/fuente/:
 //   indice.json                     cuándo se generó y cuántos partidos hay
 //   AAAA-MM-DD/<deporte>.json       partidos de hoy y mañana con últimos
 //                                   resultados, H2H, cuotas de Apuesta Total y xG
