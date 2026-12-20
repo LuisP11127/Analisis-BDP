@@ -16,7 +16,7 @@ on:
       - extension/sources/**
       - .github/workflows/pagina.yml
   schedule:
-    - cron: "7 */8 * * *" # cada 8 horas (UTC): 03:07, 11:07 y 19:07 en Lima
+    - cron: "30 0,8,16 * * *" # cada 8 horas: 00:30, 08:30 y 16:30 UTC = 19:30, 03:30 y 11:30 en Lima
   workflow_dispatch:
 
 permissions:
