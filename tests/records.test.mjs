@@ -7,6 +7,7 @@ import {
   expandRecord,
   mergeRecords,
   minuteOf,
+  parseFsCorners,
   parseFsGames,
   parseFsIncidents,
   parseFsStats,
@@ -73,6 +74,75 @@ test('fútbol: estadísticas por tiempo (córners, rojas)', () => {
   assert.equal(e('1X2.corners', 'home'), 'won');
   assert.equal(e('OU.reds', 'over', 0.5), 'won');
   assert.equal(e('OU.shots_on', 'under', 0.5), 'won');
+});
+
+// Registro armado con los feeds sueltos (publicado en formato compacto).
+function footballRecord({ sui, st, lc, final, home, away }) {
+  const rec = recordFromFlashscore({
+    sport: 'football',
+    state: 'finalizado',
+    final,
+    incidents: sui ? parseFsIncidents(read(sui), 'football') : null,
+    stats: st ? parseFsStats(read(st), 'football') : null,
+    corners: lc ? parseFsCorners(read(lc), home, away) : null,
+  });
+  return expandRecord(JSON.parse(JSON.stringify(compactRecord(rec))), 'football', 'finalizado');
+}
+
+test('fútbol: penales («Penal concedido» + «Penal» o «Penal fallado»), sin los anulados por el VAR', () => {
+  // Waregem 4-2 St. Lieja: penal anulado a los 31' y penal fallado a los 33'.
+  const e = ev(footballRecord({ sui: 'penales-sui.txt', final: [4, 2] }));
+  assert.equal(e('OU.pens', 'under', 0.5), 'lost');
+  assert.equal(e('OU.pens', 'under', 1.5), 'won', 'el anulado no cuenta');
+  assert.equal(e('OU.pens@h1', 'over', 0.5), 'won');
+  assert.equal(e('OU.pens:home', 'under', 0.5), 'won');
+  assert.equal(e('OU.pens:away', 'over', 0.5), 'won');
+  // Un gol de penal es gol: Flashscore lo manda como segundo paso del mismo registro.
+  const goal = parseFsIncidents("AC÷1er Tiempo¬IG÷0¬IH÷1¬~III÷a¬IA÷2¬IB÷12'¬IE÷5¬IK÷Penal concedido¬IE÷10¬IK÷Penal¬~", 'football').events;
+  assert.deepEqual(goal, [{ k: 'pengoal', team: 'away', min: 11.5, per: 0 }]);
+});
+
+test('fútbol: la tanda de penales y la prórroga no cuentan en los 90 minutos', () => {
+  // Cartagena 1-1 Sevilla (0-2 en penales).
+  const rec = footballRecord({ sui: 'tanda-sui.txt', final: [1, 1] });
+  const e = ev(rec);
+  assert.equal(e('OU.pens', 'under', 0.5), 'won');
+  assert.equal(e('FIRST', 'away'), 'won', 'el primer gol fue a los 42, no un penal de la tanda');
+  assert.equal(e('LAST', 'home'), 'won');
+  assert.equal(e('OU@m0-15', 'under', 0.5), 'won');
+  // Un gol en la prórroga (min 105) no es el último gol de los 90 minutos.
+  const et = { ...rec, events: [...rec.events, { k: 'goal', team: 'away', min: 104.5 }] };
+  assert.equal(evaluate('LAST', 'home', null, et), 'won');
+  // Minuto 46 (45.5) es del segundo tiempo.
+  const second = { sport: 'football', state: 'finalizado', per: [[0, 0], [1, 0]], nReg: 2, events: [{ k: 'pengoal', team: 'home', min: 45.5 }] };
+  assert.equal(evaluate('OU.pens@h1', 'under', 0.5, second), 'won');
+  assert.equal(evaluate('FIRST@h1', 'none', null, second), 'won');
+});
+
+test('fútbol: primer córner y córners por minuto con el comentario en vivo', () => {
+  const base = { sui: 'corners-sui.txt', st: 'corners-st.txt', final: [1, 0], home: 'AZ Alkmaar', away: 'Sturm Graz' };
+  const e = ev(footballRecord({ ...base, lc: 'corners-lc.txt' }));
+  assert.equal(e('FIRST.corners', 'home'), 'won', "AZ lo sacó a los 7'");
+  assert.equal(e('FIRST.corners', 'away'), 'lost');
+  assert.equal(e('OU.corners@m0-10', 'under', 0.5), 'lost');
+  // Sin comentario no se sabe quién sacó el primero: no se da por perdida.
+  const blind = ev(footballRecord(base));
+  assert.equal(blind('FIRST.corners', 'home'), null);
+  const halves = (h1, h2) => evaluate('FIRST.corners', 'home', null, { sport: 'football', state: 'finalizado', per: [[0, 0], [0, 0]], nReg: 2, stats: { corners: { h1, h2 } } });
+  assert.equal(halves([5, 0], [1, 4]), 'won', 'solo el local sacó córners en el primer tiempo');
+  assert.equal(halves([0, 0], [0, 2]), 'lost');
+  assert.equal(halves([3, 1], [0, 0]), null);
+  assert.equal(blind('OU.corners@m0-10', 'under', 0.5), null, 'antes salía siempre ganada');
+  assert.equal(blind('OU.corners', 'over', 0.5), 'won', 'el total sí está en las estadísticas');
+  assert.deepEqual(parseFsStats('SE÷Partido¬~SG÷Tarjetas amarillas¬SH÷2¬SI÷1¬~', 'football').reds, { ft: [0, 0] }, 'sin fila de rojas son cero');
+});
+
+test('fútbol: quién saca el córner según la frase del comentario', () => {
+  const line = (md) => parseFsCorners(`MA÷¬~MB÷4'¬MC÷corner¬MD÷${md}¬~`, 'Leeds Utd', 'Celta de Vigo')[0].team;
+  assert.equal(line('Christian Walton sale para interceptar un córner lanzado por Sean Longstaff (Leeds United).'), 'home');
+  assert.equal(line('Un córner ejecutado por Celta de Vigo es abortado por un atento Jan Oblak (Leeds United).'), 'away');
+  assert.equal(line('Es córner. Álvaro Núñez (RC Celta) intentará conectar con algún compañero.'), 'away');
+  assert.equal(line('El árbitro señala el banderín de córner.'), null);
 });
 
 test('básquet, tenis, hockey y béisbol', () => {

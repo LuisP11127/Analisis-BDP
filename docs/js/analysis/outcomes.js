@@ -11,7 +11,8 @@
 //   nReg    cantidad de periodos reglamentarios
 //   final   [local, visita] resultado oficial (con prórroga; en sets: sets ganados)
 //   ot      true si hubo prórroga / entradas extra / desempate
-//   events  [{ k: 'goal'|'card'|'red'|'pen'|'pengoal'|'og', team, min }] (opcional)
+//   events  [{ k: 'goal'|'card'|'red'|'pen'|'pengoal'|'og'|'corner', team, min }] (opcional)
+//   firstCorner { team, min } primer córner del partido (opcional)
 //   stats   { córners: { ft: [l, v], h1: [...], h2: [...] }, ... } (opcional)
 //   games   tenis: [{ s: set (0..), w: ganador, srv: quien saca }] (opcional)
 //   duration { ft: minutos, s1: minutos } (opcional)
@@ -124,7 +125,7 @@ function qtyOf(rec, stat, scope) {
   }
   if (['pens', 'pengoals', 'owngoals'].includes(stat) && rec.events) {
     const kinds = { pens: ['pen', 'pengoal'], pengoals: ['pengoal'], owngoals: ['og'] }[stat];
-    return windowCount(rec, kinds, scope === 'h1' ? 0 : scope === 'h2' ? 45 : 0, scope === 'h1' ? 45.99 : Infinity);
+    return windowCount(rec, kinds, scope === 'h2' ? 45 : 0, scope === 'h1' ? 45 : Infinity);
   }
   const s = rec.stats?.[stat]?.[scope];
   return s ? pair(s) : null;
@@ -132,10 +133,15 @@ function qtyOf(rec, stat, scope) {
 
 // Eventos en una ventana de minutos (goles, tarjetas...).
 const KIND = { score: ['goal', 'pengoal', 'og'], cards: ['card', 'red'], reds: ['red'], corners: ['corner'] };
+// ¿El registro trae los eventos de esa estadística? Los córners uno por uno no
+// siempre están: sin ellos no se sabe (no es que no hubo ninguno).
+const hasEvents = (rec, kinds) => Boolean(rec.events) && (!kinds.includes('corner') || rec.events.some((e) => e.k === 'corner'));
+// Fútbol: las apuestas son a los 90 minutos (el minuto 91 de la prórroga es 90.5).
+const inRegulation = (rec, e) => rec.sport !== 'football' || e.min <= 90;
 function windowCount(rec, kinds, from, to) {
-  if (!rec.events) return null;
+  if (!hasEvents(rec, kinds)) return null;
   const out = [0, 0];
-  for (const e of rec.events) if (kinds.includes(e.k) && e.min >= from && e.min < to) out[e.team === 'home' ? 0 : 1]++;
+  for (const e of rec.events) if (kinds.includes(e.k) && inRegulation(rec, e) && e.min >= from && e.min < to) out[e.team === 'home' ? 0 : 1]++;
   return out;
 }
 function windowQty(rec, stat, scope) {
@@ -162,16 +168,31 @@ function sequence(rec, stat, scope) {
     return rec.games.filter((g) => g.w !== g.srv).map((g, i) => ({ team: g.w, min: i }));
   }
   const kinds = KIND[stat];
-  if (!kinds || !rec.events) return null;
-  let list = rec.events.filter((e) => kinds.includes(e.k));
+  if (!kinds || !hasEvents(rec, kinds)) return null;
+  let list = rec.events.filter((e) => kinds.includes(e.k) && inRegulation(rec, e));
   const w = scope.match(/^m(\d+)-(\d*)$/);
   if (w) list = list.filter((e) => e.min >= Number(w[1]) && (w[2] === '' || e.min < Number(w[2])));
-  if (scope === 'h1') list = list.filter((e) => e.min < 46);
+  if (scope === 'h1') list = list.filter((e) => e.min < 45);
   if (scope === 'h2') list = list.filter((e) => e.min >= 45 && e.per !== 0);
   const p = scope.match(/^p(\d)$/);
   if (p) list = list.filter((e) => e.per === Number(p[1]) - 1);
   if (scope === 'reg' && rec.nReg) list = list.filter((e) => e.per == null || e.per < rec.nReg);
   return list.sort((a, b) => a.min - b.min);
+}
+
+// Primer córner: el del comentario o, sin él, el del único equipo que sacó
+// córners en el primer tiempo con alguno (5-0 al descanso: fue del local). Si
+// los dos sacaron no se sabe: null.
+function firstCornerOf(rec, scope) {
+  if (!['ft', 'h1'].includes(scope)) return null;
+  if (rec.firstCorner) return scope === 'ft' || rec.firstCorner.min < 45 ? [rec.firstCorner] : null;
+  const c = rec.stats?.corners || {};
+  for (const half of scope === 'ft' ? ['h1', 'h2'] : ['h1']) {
+    const v = pair(c[half]);
+    if (!v || (v[0] > 0 && v[1] > 0)) return null;
+    if (v[0] + v[1] > 0) return [{ team: v[0] > 0 ? 'home' : 'away', min: 0 }];
+  }
+  return null;
 }
 
 const result = (cond) => (cond ? 'won' : 'lost');
@@ -345,7 +366,9 @@ function evalSpec(spec, sel, line, rec) {
     case 'FIRST':
     case 'LAST':
     case 'RACE': {
-      const seq = sequence(rec, stat, scope);
+      let seq = sequence(rec, stat, scope);
+      // Del primer córner puede saberse el equipo sin tener todos los demás.
+      if (!seq && t === 'FIRST' && stat === 'corners') seq = firstCornerOf(rec, scope);
       if (!seq) return null;
       let who = 'none';
       if (t === 'FIRST') who = seq[0]?.team || 'none';
