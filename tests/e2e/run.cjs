@@ -35,8 +35,8 @@ async function fixtures() {
     start: at(hour),
     tournament: { id: league.toLowerCase().replace(/\W+/g, '-'), name: league, priority },
     category: { name: country, alpha2 },
-    home: { id: `${id}h`, name: home },
-    away: { id: `${id}a`, name: away },
+    home: { id: `${id}h`, pid: `${id}H`, name: home },
+    away: { id: `${id}a`, pid: `${id}A`, name: away },
     state: 'pendiente',
     score: null,
   });
@@ -113,6 +113,25 @@ async function placeBet(page) {
   await toastIs(page, /realizada|No se|Saldo insuficiente/);
 }
 
+// Comparador de cuotas de Flashscore: Betano (660) y cuatro casas más. En
+// Alianza–Cristal y Arsenal–Chelsea, Betano paga más que las otras por «más de
+// 2.5 goles»; en el primero, también por el local. De Universitario no hay cuotas.
+function comparatorMock(context) {
+  const asked = [];
+  context.route('https://global.ds.lsapp.eu/**', (route) => {
+    const id = new globalThis.URL(route.request().url()).searchParams.get('eventId');
+    asked.push(id);
+    const x = (o) => ({ eventParticipantId: null, handicap: null, selection: null, bothTeamsToScore: null, active: true, ...o, value: String(o.value) });
+    const ou = (over, under) => ['OVER_UNDER', [x({ selection: 'OVER', handicap: { value: '2.5' }, value: over }), x({ selection: 'UNDER', handicap: { value: '2.5' }, value: under })]];
+    const win = (h, d, a) => ['HOME_DRAW_AWAY', [x({ eventParticipantId: `${id}H`, value: h }), x({ eventParticipantId: `${id}A`, value: a }), x({ value: d })]];
+    const refs = { 16: [ou(1.72, 2.1), win(1.28, 5.8, 11)], 43: [ou(1.7, 2.1), win(1.27, 5.8, 11)], 417: [ou(1.74, 2.12), win(1.28, 6, 11.5)], 532: [ou(1.71, 2.08), win(1.27, 5.7, 11)] };
+    const own = { e1: [ou(1.95, 1.85), win(1.33, 5.5, 9)], e4: [ou(1.9, 1.88), win(1.25, 5.5, 10)] }[id];
+    const odds = own ? Object.entries({ ...refs, 660: own }).flatMap(([b, ms]) => ms.map(([bettingType, items]) => ({ bookmakerId: Number(b), bettingType, bettingScope: 'FULL_TIME', odds: items }))) : [];
+    route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' }, body: JSON.stringify({ data: { findOddsByEventId: { odds } } }) });
+  });
+  return asked;
+}
+
 // API de contenidos de GitHub en memoria.
 const BIG_FILE = 3000; // en la prueba, los archivos de más de 3 KB se tratan como los de más de 1 MB
 function githubMock(context) {
@@ -156,6 +175,7 @@ async function withoutExtension(browser, errors) {
     return files[rel] ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(files[rel]) }) : route.fulfill({ status: 404, body: '' });
   });
   const repo = githubMock(context);
+  const asked = comparatorMock(context);
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(`(sin extensión) ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('404') && !m.text().includes('401') && errors.push(`(sin extensión) ${m.text()}`));
@@ -223,15 +243,21 @@ async function withoutExtension(browser, errors) {
   await page.click('.league:has-text("Liga 1") .league-head input');
   check('sin extensión se puede analizar', !(await page.$eval('#run-both', (b) => b.disabled)));
   check('en el celular los botones usan nombres cortos', (await page.innerText('#run-both')).trim() === 'Ambos');
+  // A la 1:00 de Lima: la prueba de precios solo toma partidos que aún no empiezan.
+  await page.evaluate((t) => {
+    window.realNow = Date.now.bind(Date);
+    Date.now = () => t;
+  }, Date.parse(`${DAY}T06:00:00Z`));
   await page.click('#run-both');
   await page.waitForSelector('#tab-analisis .summary h2', { timeout: 30000 });
   await page.waitForSelector('.chip:has-text("Guardado en el historial")', { timeout: 30000 });
+  await page.evaluate(() => (Date.now = window.realNow));
   const summary = await page.textContent('#tab-analisis .summary');
   check('analiza con estadísticas y cuotas publicadas', summary.includes('3 partidos analizados') && /Flashscore · 3 partidos/.test(summary) && /Apuesta Total · 3 partidos \(publicadas\)/.test(summary), summary.slice(0, 200));
   const cards = await page.$$('#tab-analisis .card');
   check('hay picks con datos automáticos', cards.length > 0, `${cards.length} tarjetas`);
   check('guarda el análisis en GitHub', repo.has(`docs/data/historial/${DAY}.json`) && repo.has('docs/data/historial/index.json'), [...repo.keys()].join(', '));
-  const saved = JSON.parse(repo.get(`docs/data/historial/${DAY}.json`).text).analyses.map((a) => a.method).filter((m) => !m.startsWith('selector'));
+  const saved = JSON.parse(repo.get(`docs/data/historial/${DAY}.json`).text).analyses.map((a) => a.method).filter((m) => !m.startsWith('selector') && m !== 'precio');
   check('"Ambos" guarda los dos análisis por separado', saved.sort().join() === 'estadistico,red_neuronal', saved.join(', '));
   check('"Ambos" compara los dos con los mismos partidos', (await page.textContent('#tab-analisis .compare')).includes('Coinciden'));
   await page.click('#tab-analisis .segmented button:has-text("Red neuronal")');
@@ -261,6 +287,24 @@ async function withoutExtension(browser, errors) {
   );
   check('sin desplazamiento horizontal (selector, celular)', !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)));
   await page.screenshot({ path: path.join(OUT, '7b-celular-selector.png'), fullPage: true });
+
+  // Prueba de precios: sin dinero, cada grupo aparte.
+  check('la prueba de precios pregunta una vez por partido', asked.sort().join() === 'e1,e2,e4', asked.join(', '));
+  await page.click('.tabs button[data-tab="analisis"]');
+  await page.click('#tab-analisis button:has-text("Prueba: 3")');
+  await page.waitForSelector('#tab-prueba .sel-sections');
+  const groups = await page.$$eval('#tab-prueba .sel-sections .panel', (els) => els.map((e) => ({ title: e.querySelector('h3').textContent, items: [...e.querySelectorAll('.sel-item')].map((li) => li.textContent) })));
+  check(
+    'prueba: el grupo principal va de 1.35 a 2.00 y el aparte de 1.20 a 1.34',
+    groups[0].title === 'Principal (1.35–2.00): 2 apuestas' && groups[1].title === 'Aparte (1.20–1.34): 1 apuesta' && groups[0].items.every((t) => /Más de 2.5 goles@ 1\.9\d? Betano · justa 1\.\d\d · \+\d\.\d% · 4 casas/.test(t)) && /Gana Alianza Lima@ 1.33 Betano/.test(groups[1].items[0]),
+    JSON.stringify(groups),
+  );
+  const testNote = await page.textContent('#tab-prueba .summary');
+  check('prueba: dice que es sin dinero y cuántos partidos comparó', testNote.includes('Sin dinero') && testNote.includes('2 de 3 partidos con cuotas de otras casas') && testNote.includes('Guardada en el seguimiento'), testNote.slice(-160));
+  check('sin desplazamiento horizontal (prueba, celular)', !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)));
+  await page.screenshot({ path: path.join(OUT, '7d-celular-prueba.png'), fullPage: true });
+  const beforeTotals = JSON.parse(repo.get('docs/data/historial/index.json').text).days[DAY];
+  check('prueba: no suma en los totales del historial', beforeTotals.methods.precio?.n === 3 && beforeTotals.n === beforeTotals.methods.estadistico.n + beforeTotals.methods.red_neuronal.n, `${beforeTotals.n} · ${beforeTotals.methods.precio?.n}`);
 
   // Liquidación con los resultados publicados
   await page.click('.tabs button[data-tab="historial"]');
@@ -362,6 +406,20 @@ async function withoutExtension(browser, errors) {
     `${toast} · ${JSON.stringify(demo.bets.map((b) => [b.kind, b.status, b.payout]))}`,
   );
   check('el selector se liquida con los demás', index.methods.selector?.pending === 0 && index.methods.selector.won + index.methods.selector.lost > 0 && index.methods.selector_lado?.pending === 0, JSON.stringify(index.methods.selector?.byKind));
+  const price = index.methods.precio;
+  check(
+    'prueba: se liquida con los demás y guarda la cuota de cierre',
+    price?.pending === 0 && price.byLevel.principal.won === 1 && price.byLevel.principal.lost === 1 && price.byLevel.aparte.won === 1 && price.price.noClose === 0 && price.price.groups.principal.closed === 2,
+    JSON.stringify(price?.price),
+  );
+  await page.click('.tabs button[data-tab="prueba"]');
+  const track = await page.$$eval('#tab-prueba .price-track', (els) => els.map((e) => e.textContent));
+  check('prueba: el seguimiento compara lo que acertó con lo que necesitaba', track.length === 2 && /Acertó50\.0%Necesitaba acertar5\d\.\d%/.test(track[0]) && /Ventaja al cierre\+\d\.\d%/.test(track[0]) && /Muy pocas apuestas/.test(track[0]), track[0]);
+  await page.click('#tab-prueba .day-head');
+  await page.waitForSelector('#tab-prueba .day-body .fold');
+  await page.click('#tab-prueba .day-body .fold summary');
+  check('prueba: el día se abre por grupo, con la ventaja al cierre de cada apuesta', /cierre \+\d/.test(await page.textContent('#tab-prueba .day-body .fold[open]')));
+  await page.screenshot({ path: path.join(OUT, '7e-celular-prueba-seguimiento.png'), fullPage: true });
   await page.click('.tabs button[data-tab="selector"]');
   await page.click('#tab-selector .day-head');
   await page.waitForSelector('#tab-selector .day-body .fold');

@@ -612,6 +612,7 @@ export async function analyzeMany(events, { methods = ['estadistico'], settings 
   const date = analysisDate(pending);
   // Probabilidades de cada partido (una sola vez para todos los métodos).
   const base = [];
+  const betano = {}; // cuotas de Betano leídas ahora (para la prueba de precios): partido -> { clave: cuota }
   const eventInfo = {};
   const failed = [];
   let simulated = 0;
@@ -624,6 +625,8 @@ export async function analyzeMany(events, { methods = ['estadistico'], settings 
     try {
       const sofaOffers = offersFromSofascore(details[ev.id]?.odds, ev);
       all = [...sofaOffers, ...(offers.get(ev.id) || [])];
+      const own = pricesByKey(all.filter((o) => o.source === 'betano'));
+      if (own.size) betano[ev.id] = Object.fromEntries([...own].filter(([, x]) => x.betano).map(([key, x]) => [key, x.betano]));
       // xG: Understat o, si no, el promedio de Flashscore de los últimos partidos.
       r = baseCandidates(ev, details[ev.id], all, { xg: xg.get(ev.id) || xgFromTeamStats(details[ev.id]?.teamStats) || undefined });
     } catch (e) {
@@ -659,6 +662,7 @@ export async function analyzeMany(events, { methods = ['estadistico'], settings 
       network: net ? { trained: net.trained, samples: net.meta?.samples || 0 } : null,
       sources,
       events: eventInfo,
+      betano,
       candidates,
       picks: selectPicks(candidates, settings),
       combos: buildCombos(candidates, settings),

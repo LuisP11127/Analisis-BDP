@@ -10,7 +10,7 @@ resultados. Funciona en el **celular y en la PC**:
   - **Automático** (celular y PC, sin instalar nada): partidos de hoy y mañana de
     Flashscore con **todos los mercados** de Apuesta Total, últimos partidos, H2H
     y estadísticas promedio de cada equipo (córners, tarjetas, tiros, rebotes,
-    aces...) y xG de Understat/Flashscore. GitHub Actions los actualiza **cada 2
+    aces...) y xG de Understat/Flashscore. GitHub Actions los actualiza **cada 8
     horas**. Los partidos con cuotas llevan la marca *cuotas*.
   - **Sofascore** (PC con la extensión): cualquier día, con forma, bajas y votos
     de Sofascore. Al analizar, la extensión suma las estadísticas de equipo de
@@ -77,6 +77,17 @@ resultados. Funciona en el **celular y en la PC**:
   Neu». Las dos secciones se guardan con el análisis, se liquidan con
   *Actualizar resultados* y tienen su propio seguimiento por día (directas e
   inversas), sin sumarse a los otros análisis.
+- **Prueba** (de precios, **sin dinero**): con cada análisis compara la cuota de
+  Betano con la de otras casas (bet365, Betsson, 1xBet, DoradoBet y Caliente,
+  del comparador de Flashscore Perú) y elige, en cada partido, la que más paga
+  por encima de lo justo (1 % o más; mínimo 3 casas con las que comparar, sin
+  líneas que puedan quedar nulas). Dos grupos que se miden por separado:
+  *principal* (1.35–2.00) y *aparte* (1.20–1.34). Con la extensión comprueba que
+  Betano de verdad pague esa cuota. El seguimiento muestra lo que acertó frente
+  a lo que necesitaba, la rentabilidad con su margen de error y la **ventaja al
+  cierre** (la cuota tomada frente a lo justo justo antes del partido). No suma
+  en los totales del historial. Solo con la fuente Automático (fútbol, básquet,
+  hockey y fútbol americano); funciona también en el celular.
 - **Random bets** (en el Historial): eliges cuántas apuestas quieres y el botón
   *🎲 Random bets* las sortea al azar entre los picks de todos los análisis
   guardados (estadístico, red neuronal y los que haya), sin repetir, solo de
@@ -158,8 +169,9 @@ workflow**.
 docs/                 página web (GitHub Pages)
   index.html, css/    interfaz
   js/app.js           une todo
-  js/views/           pestañas Partidos, Análisis, Selector e Historial
+  js/views/           pestañas Partidos, Análisis, Selector, Prueba, Historial y Apuestas
   js/selector.js      reglas del selector (lados, inversas, mercados que califican)
+  js/price-test.js    prueba de precios: lee el comparador, arma las apuestas y la cuota de cierre
   js/analysis/        modelos, cuotas, emparejamiento, picks, combinadas, red neuronal
     catalog.js        traduce los mercados de Betano y Apuesta Total a un formato común
     outcomes.js       liquida cualquier mercado con el registro del partido

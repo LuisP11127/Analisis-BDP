@@ -16,14 +16,15 @@ export function compactEvent(e) {
     st: Math.round(e.start / 1000),
     t: [e.tournament.id, e.tournament.name, e.tournament.priority || 0],
     c: [e.category.name, e.category.alpha2 || null],
-    h: [e.home.id, e.home.name],
-    a: [e.away.id, e.away.name],
+    h: [e.home.id, e.home.name, ...(e.home.pid ? [e.home.pid] : [])],
+    a: [e.away.id, e.away.name, ...(e.away.pid ? [e.away.pid] : [])],
     s: e.state,
     ...(e.score ? { sc: [e.score.home, e.score.away] } : {}),
   };
 }
 
-const team = ([id, name]) => ({ id, name, short: name, slug: null, alpha2: null, ranking: null, national: false });
+// El tercer dato es el id del equipo en el comparador de cuotas (pid).
+const team = ([id, name, pid]) => ({ id, ...(pid ? { pid } : {}), name, short: name, slug: null, alpha2: null, ranking: null, national: false });
 
 export function expandEvent(c) {
   return {

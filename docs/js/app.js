@@ -13,6 +13,8 @@ import { analysisText, renderAnalisis } from './views/analisis.js';
 import { RANDOM_MAX, SPORT_FROM, randomText, renderHistorial } from './views/historial.js';
 import { renderSelector, selectorText } from './views/selector.js';
 import { buildSelector, selectorAnalyses } from './selector.js';
+import { buildPriceTest, priceAnalysis } from './price-test.js';
+import { priceText, renderPrueba } from './views/prueba.js';
 
 // Ajustes guardados antes de que existiera un grupo de mercados o el rango de cuotas: se migran una sola vez.
 function upgradeSettings(saved) {
@@ -74,6 +76,8 @@ const app = {
     randomDraw: null, // último sorteo, aún sin guardar: { picks, all, pool, methods, requested }
     selector: null, // selector del último análisis: { general, lado, methods, saved... }
     openSelDays: new Set(), // días abiertos en el seguimiento del selector
+    priceTest: null, // prueba de precios del último análisis: { picks, compared, saved... }
+    openTestDays: new Set(), // días abiertos en el seguimiento de la prueba
     index: null,
     network: null,
     openDays: new Set(),
@@ -169,6 +173,7 @@ function render() {
   if (app.state.tab === 'partidos') views.partidos.render();
   if (app.state.tab === 'analisis') renderAnalisis($('#tab-analisis'), app);
   if (app.state.tab === 'selector') renderSelector($('#tab-selector'), app);
+  if (app.state.tab === 'prueba') renderPrueba($('#tab-prueba'), app);
   if (app.state.tab === 'historial') renderHistorial($('#tab-historial'), app);
   if (app.state.tab === 'apuestas') views.apuestas.render();
 }
@@ -176,7 +181,7 @@ function render() {
 function showTab(tab) {
   app.state.tab = tab;
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.tab === tab);
-  for (const t of ['partidos', 'analisis', 'selector', 'historial', 'apuestas']) $(`#tab-${t}`).hidden = t !== tab;
+  for (const t of ['partidos', 'analisis', 'selector', 'prueba', 'historial', 'apuestas']) $(`#tab-${t}`).hidden = t !== tab;
   document.body.classList.toggle('tab-apuestas', tab === 'apuestas');
   if (tab === 'apuestas' && views.apuestas.s.status === 'idle') return views.apuestas.load();
   render();
@@ -289,21 +294,26 @@ app.setDate = setDate;
 
 app.canSave = () => store.canWrite();
 
+const dayIsOpen = (date) => [app.state.openDays, app.state.openSelDays, app.state.openTestDays].some((s) => s.has(date));
+
 // Guarda en el historial los análisis que aún no se guardaron (y el selector
-// de esos análisis, con sus dos secciones).
+// de esos análisis, con sus dos secciones, y la prueba de precios).
 app.saveAnalyses = async (list = Object.values(app.state.analyses)) => {
   const pending = list.filter((a) => a && !a.saved && a.candidates.length);
   if (!pending.length || !store.canWrite()) return;
   const sel = app.state.selector;
   const withSel = sel && !sel.saved && sel.date === pending[0].date && pending.some((a) => a.created === sel.created);
+  const test = app.state.priceTest;
+  const testRun = test && !test.saved && test.date === pending[0].date && pending.some((a) => a.created === test.created) ? priceAnalysis(test) : null;
   try {
-    await history.saveAnalysis(pending, { extra: withSel ? selectorAnalyses(sel) : [] });
+    await history.saveAnalysis(pending, { extra: [...(withSel ? selectorAnalyses(sel) : []), ...(testRun ? [testRun] : [])] });
     for (const a of pending) a.saved = true;
     if (withSel) sel.saved = true;
+    if (testRun) test.saved = true;
     app.state.index = await history.loadIndex();
     const { date } = pending[0];
     app.state.dayCache.delete(date);
-    if (app.state.openDays.has(date) || app.state.openSelDays.has(date)) loadDay(date); // el día abierto se vuelve a leer
+    if (dayIsOpen(date)) loadDay(date); // el día abierto se vuelve a leer
     const what = pending.length > 1 ? 'Análisis estadístico y de red neuronal guardados' : 'Análisis guardado';
     toast(`${what} ${store.isGithub() ? 'en GitHub' : 'en este navegador'}`);
   } catch (e) {
@@ -332,6 +342,7 @@ async function runAnalysis(methods) {
     Object.assign(app.state.analyses, results);
     app.state.analysisView = methods[0];
     app.state.selector = await makeSelector(results);
+    app.state.priceTest = await makePriceTest(events, results[methods[0]], title);
     // Ya analizados: se desmarcan para que la próxima selección empiece limpia.
     for (const e of events) app.state.selected.delete(e.id);
     saveSelection();
@@ -367,6 +378,37 @@ async function makeSelector(results) {
     return null;
   }
 }
+
+// Prueba de precios de los partidos recién analizados (sin dinero). Si el
+// comparador falla, el análisis sigue igual.
+async function makePriceTest(events, result, title) {
+  try {
+    const test = await buildPriceTest(events, result, { onProgress: (i, n) => busy(title, `Prueba de precios: ${i} de ${n} partidos`, 0.98) });
+    return test && { ...test, saved: false };
+  } catch (e) {
+    console.warn(e);
+    return null;
+  }
+}
+
+app.copyPriceTest = async () => {
+  try {
+    await navigator.clipboard.writeText(priceText(app.state.priceTest));
+    toast('Prueba copiada');
+  } catch {
+    toast('No se pudo copiar');
+  }
+};
+
+app.toggleTestDay = (date) => {
+  const { openTestDays, dayCache } = app.state;
+  if (openTestDays.has(date)) openTestDays.delete(date);
+  else {
+    openTestDays.add(date);
+    if (!dayCache.has(date)) loadDay(date);
+  }
+  render();
+};
 
 app.copySelector = async () => {
   try {
@@ -436,7 +478,7 @@ app.reloadHistory = async () => {
   } catch (e) {
     toast(`No se pudo leer el historial: ${e.message}`, 6000);
   }
-  for (const date of new Set([...app.state.openDays, ...app.state.openSelDays])) loadDay(date);
+  for (const date of new Set([...app.state.openDays, ...app.state.openSelDays, ...app.state.openTestDays])) loadDay(date);
   if (views.apuestas?.s.walletLoaded) await views.apuestas.loadWallet(); // saldo y apuestas demo al día
   render();
 };
@@ -448,7 +490,7 @@ async function loadDay(date) {
     app.state.dayCache.set(date, null);
     toast(e.message);
   }
-  if (app.state.tab === 'historial' || app.state.tab === 'selector') render();
+  if (['historial', 'selector', 'prueba'].includes(app.state.tab)) render();
 }
 
 app.toggleDay = (date) => {

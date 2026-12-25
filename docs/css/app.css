@@ -153,6 +153,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 16px 64px; }
 .summary { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 16px; display: grid; gap: 10px; }
 .summary .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .summary h2 { margin: 0; font-size: 18px; }
+#tab-prueba .summary p { margin: 0; }
 .level { margin: 18px 0 8px; display: flex; align-items: center; gap: 10px; }
 .level h3 { margin: 0; font-size: 16px; }
 .level .bar { width: 6px; height: 20px; border-radius: 3px; }
