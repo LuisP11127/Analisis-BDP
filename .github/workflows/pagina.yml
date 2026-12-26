@@ -2,8 +2,10 @@ name: Página
 
 # Publica la página (docs/ → GitHub Pages) con los datos automáticos al día:
 # partidos y resultados de Flashscore, cuotas de Apuesta Total y xG de
-# Understat (scripts/collect-data.mjs → data/fuente/). Corre cada 8 horas para
-# que la página funcione en el celular y en la PC sin la extensión.
+# Understat (scripts/collect-data.mjs → data/fuente/). Corre cada 8 horas (3:30,
+# 11:30 y 19:30 de Lima) para que la página funcione en el celular y en la PC sin
+# la extensión. La lanza a su hora un Worker de Cloudflare, el reloj (ver README);
+# el horario de GitHub, que se atrasa horas, queda de respaldo.
 # Solo despliega si GitHub Pages está activado con «Source: GitHub Actions».
 on:
   push:
@@ -20,19 +22,21 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  # El respaldo espera a que termine la publicación en curso; las demás la reemplazan.
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
   check:
     runs-on: ubuntu-latest
     outputs:
-      enabled: ${{ steps.pages.outputs.enabled }}
+      enabled: ${{ steps.pages.outputs.enabled == 'true' && steps.toca.outputs.publicar != 'false' }}
     steps:
       - id: pages
         env:
@@ -45,6 +49,20 @@ jobs:
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=Página sin publicar::Activa GitHub Pages con «Source: GitHub Actions» (ver README)."
+          fi
+
+      # Solo para el horario de GitHub: publica si en 8 horas no publicaron ni el reloj
+      # ni un cambio en la página. Si GitHub no contesta, publica.
+      - id: toca
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ultima=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pagina.yml/runs?status=success&per_page=30" \
+            --jq '[.workflow_runs[] | select(.event != "schedule") | .run_started_at][0] // empty' || true)
+          if [ -n "$ultima" ] && [ $(($(date +%s) - $(date -d "$ultima" +%s))) -lt 28800 ]; then
+            echo "publicar=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Sin publicar::La página ya se publicó hace menos de 8 horas."
           fi
 
   # Arma la página con los datos. El despliegue va en otro job: si se pide
@@ -62,7 +80,7 @@ jobs:
         with:
           node-version: 22
 
-      # Caché de los H2H (no cambian mucho en el día): la recolección tarda menos.
+      # Caché de la recolección (partidos terminados, que no cambian): tarda menos.
       - uses: actions/cache@v4
         with:
           path: .cache
