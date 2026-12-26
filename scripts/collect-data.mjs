@@ -42,7 +42,7 @@ const STAT_SPORTS = new Set(['football', 'basketball', 'ice-hockey', 'tennis', '
 const TEAM_MATCHES = 8; // últimos partidos de cada equipo para sus estadísticas
 const MAX_DETAIL_FETCHES = 6000; // por corrida (el resto queda para la siguiente; los feeds quedan en caché)
 const DETAIL_BUDGET_MS = 6 * 60000; // tiempo máximo para pedir feeds de detalle (la página se publica igual)
-const CACHE_HOURS = 12;
+const CACHE_HOURS = 7; // menos que las 8 horas entre publicaciones: la de las 3:30 ya trae los partidos de la noche
 const AHEAD = [0, 1];
 const BACK = [-7, -6, -5, -4, -3, -2, -1];
 const UNDERSTAT = {
@@ -69,7 +69,7 @@ async function writeJson(file, data) {
   await fs.writeFile(file, JSON.stringify(data));
 }
 
-// H2H con caché (no cambia mucho en el día).
+// H2H con caché (para dos publicaciones seguidas).
 async function h2hCached(ev) {
   const fsId = ev.id.slice(3);
   const file = path.join(CACHE, `${fsId}.json`);
