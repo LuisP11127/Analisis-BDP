@@ -4,7 +4,9 @@ name: Pruebas de la página
 # y prueba de punta a punta de la página con una extensión simulada.
 on:
   workflow_dispatch:
+  # En main no se repite: lo que llega ahí ya se probó en su rama.
   push:
+    branches-ignore: [main]
     paths:
       - .github/workflows/pruebas.yml
       - docs/**
@@ -18,7 +20,7 @@ permissions:
 
 jobs:
   pruebas:
-    runs-on: ubuntu-24.04 # Playwright 1.56 no instala Chromium en ubuntu-latest (26.04)
+    runs-on: ubuntu-24.04 # con el que se probó Playwright 1.56.1 y el Chrome del servidor
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -30,16 +32,20 @@ jobs:
       - name: Pruebas unitarias
         run: node --test tests/*.test.mjs
 
+      # Con el Chrome que ya trae el servidor: bajar otro tarda medio minuto.
       - name: Instalar Playwright
-        run: |
-          npm install --no-save playwright@1.56.1
-          npx playwright install --with-deps chromium
+        run: npm install --no-save playwright@1.56.1
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 
       - name: Prueba de punta a punta
         run: node tests/e2e/run.cjs probe-output/capturas
+        env:
+          E2E_CHROME: chrome
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: capturas
           path: probe-output/capturas/
+          retention-days: 7

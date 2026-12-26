@@ -469,7 +469,7 @@ async function withoutExtension(browser, errors) {
   fs.mkdirSync(OUT, { recursive: true });
   const server = spawn('python3', ['-m', 'http.server', String(PORT), '--directory', path.join(ROOT, 'docs')], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 800));
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.E2E_CHROME ? { channel: process.env.E2E_CHROME } : {});
   const errors = [];
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'es-PE', timezoneId: 'America/Lima' });

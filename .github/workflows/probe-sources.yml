@@ -3,14 +3,9 @@ name: Prueba de fuentes de datos
 # Ejecuta los conectores de la extensión contra las fuentes que responden
 # desde los servidores de GitHub (Flashscore, FotMob, ESPN, Understat y
 # Apuesta Total). Falla si alguna deja de devolver datos.
+# Solo a mano (Run workflow), al cambiar un conector.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - .github/workflows/probe-sources.yml
-      - scripts/test-sources.mjs
-      - extension/lib/**
-      - extension/sources/**
 
 permissions:
   contents: read

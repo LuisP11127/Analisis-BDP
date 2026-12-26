@@ -4,9 +4,11 @@ name: Página
 # partidos y resultados de Flashscore, cuotas de Apuesta Total y xG de
 # Understat (scripts/collect-data.mjs → data/fuente/). Corre cada 8 horas (3:30,
 # 11:30 y 19:30 de Lima) para que la página funcione en el celular y en la PC sin
-# la extensión. La lanza a su hora un Worker de Cloudflare, el reloj (ver README);
-# el horario de GitHub, que se atrasa horas, queda de respaldo.
-# Solo despliega si GitHub Pages está activado con «Source: GitHub Actions».
+# la extensión. La lanza a su hora el reloj de Cloudflare (carpeta reloj/ del
+# repositorio Analisis-BDP---New-Market-2); el horario de GitHub, que se atrasa
+# horas, queda de respaldo (ver «toca»). Un cambio en la página se publica con los
+# datos de la última recolección (scripts/datos-recientes.mjs).
+# Necesita GitHub Pages activado con «Source: GitHub Actions» (ver README).
 on:
   push:
     branches: [main]
@@ -18,43 +20,32 @@ on:
       - extension/sources/**
       - .github/workflows/pagina.yml
   schedule:
-    - cron: "30 0,8,16 * * *" # cada 8 horas: 00:30, 08:30 y 16:30 UTC = 19:30, 03:30 y 11:30 en Lima
+    - cron: "30 20 * * *" # UTC: 15:30 en Lima, entre dos publicaciones del reloj
   workflow_dispatch:
 
 permissions:
-  actions: read
   contents: read
   pages: write
   id-token: write
 
 concurrency:
   group: pages
-  # El respaldo espera a que termine la publicación en curso; las demás la reemplazan.
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  # La del reloj (o a mano) reemplaza a la que esté en curso, porque vuelve a recolectar. Un
+  # cambio en la página y el respaldo esperan: si cortaran la del reloj, sus datos se perderían.
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 jobs:
-  check:
+  # Solo para el horario de GitHub: publica si en 8 horas no publicaron ni el reloj ni un
+  # cambio en la página. Si GitHub no contesta, publica.
+  toca:
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
     outputs:
-      enabled: ${{ steps.pages.outputs.enabled == 'true' && steps.toca.outputs.publicar != 'false' }}
+      publicar: ${{ steps.toca.outputs.publicar }}
     steps:
-      - id: pages
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          build_type=$(gh api "repos/${{ github.repository }}/pages" --jq .build_type 2>/dev/null || true)
-          echo "GitHub Pages: ${build_type:-desactivado}"
-          if [ "$build_type" = "workflow" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Página sin publicar::Activa GitHub Pages con «Source: GitHub Actions» (ver README)."
-          fi
-
-      # Solo para el horario de GitHub: publica si en 8 horas no publicaron ni el reloj
-      # ni un cambio en la página. Si GitHub no contesta, publica.
       - id: toca
-        if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -63,16 +54,19 @@ jobs:
           if [ -n "$ultima" ] && [ $(($(date +%s) - $(date -d "$ultima" +%s))) -lt 28800 ]; then
             echo "publicar=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=Sin publicar::La página ya se publicó hace menos de 8 horas."
+          else
+            echo "publicar=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # Arma la página con los datos. El despliegue va en otro job: si se pide
-  # justo después de subir el paquete, a veces GitHub todavía no lo lista
-  # («No artifacts named "github-pages" were found»).
-  build:
-    needs: check
-    if: needs.check.outputs.enabled == 'true'
+  # Todo en una tarea: GitHub cobra cada tarea aparte, redondeada al minuto.
+  publicar:
+    needs: toca
+    if: ${{ !cancelled() && needs.toca.outputs.publicar != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -80,38 +74,65 @@ jobs:
         with:
           node-version: 22
 
+      - name: Copiar la página
+        run: cp -r docs site
+
+      # Un cambio en la página no vuelve a bajar los datos si los últimos tienen menos de 6
+      # horas y la recolección no cambió.
+      - name: Datos de la última recolección
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@v4
+        with:
+          path: .publicado
+          key: publicado-
+          restore-keys: publicado-
+      - name: Usar los datos de la última recolección
+        id: recientes
+        if: github.event_name == 'push'
+        run: |
+          if node scripts/datos-recientes.mjs usar site; then echo "listos=true" >> "$GITHUB_OUTPUT"; fi
+
       # Caché de la recolección (partidos terminados, que no cambian): tarda menos.
-      - uses: actions/cache@v4
+      - name: Caché de la recolección
+        if: steps.recientes.outputs.listos != 'true'
+        uses: actions/cache/restore@v4
         with:
           path: .cache
           key: datos-${{ github.run_id }}
           restore-keys: datos-
 
-      - name: Copiar la página
-        run: cp -r docs site
-
       - name: Recolectar datos
+        if: steps.recientes.outputs.listos != 'true'
         run: |
+          rm -rf site/data/fuente
           node scripts/collect-data.mjs site
           du -sh site/data/fuente
+          node scripts/datos-recientes.mjs guardar site || echo "::warning::No se guardaron los datos para la próxima publicación"
 
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
-    steps:
+      # Antes de desplegar, para no perder la recolección si GitHub Pages falla.
+      - name: Guardar la caché de la recolección
+        if: steps.recientes.outputs.listos != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache
+          key: datos-${{ github.run_id }}
+      - name: Guardar los datos publicados
+        if: steps.recientes.outputs.listos != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .publicado
+          key: publicado-${{ github.run_id }}
+
       - id: deployment
         uses: actions/deploy-pages@v4
         continue-on-error: true
 
-      # Si GitHub aún no encuentra el paquete, espera y vuelve a intentar.
+      # Recién subido el paquete, a veces GitHub todavía no lo lista («No artifacts named
+      # "github-pages" were found»): espera y vuelve a intentar.
       - if: steps.deployment.outcome == 'failure'
         run: sleep 45
 

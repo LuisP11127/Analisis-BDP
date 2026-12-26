@@ -160,14 +160,15 @@ la página suma Sofascore (cualquier día) y Betano. Instrucciones en
 En el repositorio: **Settings → Pages → Build and deployment → Source: GitHub
 Actions**. El workflow **Página** (`.github/workflows/pagina.yml`) publica
 `docs/` junto con los datos automáticos cada 8 horas (3:30, 11:30 y 19:30 de
-Lima) y cada vez que cambia la página en `main`. Para publicar en el momento:
-**Actions → Página → Run workflow**.
+Lima) y cada vez que cambia la página en `main`; en ese caso, con los datos de la
+última recolección si tienen menos de 6 horas (`scripts/datos-recientes.mjs`). Para
+publicar en el momento: **Actions → Página → Run workflow**.
 
 GitHub atrasa varias horas los workflows programados, así que a esas horas la
 lanza el Worker de Cloudflare `reloj-analisis-bdp`, cuyo código está en la carpeta
 `reloj/` del repositorio Analisis-BDP---New-Market-2. El horario de GitHub queda
-de respaldo: solo publica si pasaron 8 horas sin que publicaran ni el reloj ni un
-cambio en la página.
+de respaldo, una vez al día: solo publica si pasaron 8 horas sin que publicaran ni
+el reloj ni un cambio en la página.
 
 ## Estructura
 
