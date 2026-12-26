@@ -257,6 +257,9 @@ function renderMethod(root, app, a) {
             `Selector: ${app.state.selector.selector.length} general · ${app.state.selector.selector_lado.length} por lado`,
           )
         : null,
+      app.state.priceTest?.created === a.created
+        ? h('button', { class: 'btn small', title: 'Apuestas de prueba, sin dinero: cuotas de Betano que pagan más que lo justo según las otras casas', onclick: () => app.showTab('prueba') }, `Prueba: ${app.state.priceTest.picks.length}`)
+        : null,
       a.saved
         ? h('span', { class: 'chip ok' }, 'Guardado en el historial')
         : app.canSave() && a.candidates.length

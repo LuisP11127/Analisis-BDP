@@ -232,8 +232,9 @@ export async function getSportDay({ sport = 'football', day = 0 } = {}) {
         start: Number(r.AD) * 1000,
         tournament: { id: league.id, name: league.name, priority: 0 },
         category: { id: null, name: league.country, alpha2: null },
-        home: { id: r.PX || null, name: r.AE, short: r.AE, slug: r.WU || null, alpha2: null, ranking: null, national: false },
-        away: { id: r.PY || null, name: r.AF, short: r.AF, slug: r.WV || null, alpha2: null, ranking: null, national: false },
+        // pid: id de cada equipo en el comparador de cuotas (JA local, JB visita).
+        home: { id: r.PX || null, pid: r.JA || null, name: r.AE, short: r.AE, slug: r.WU || null, alpha2: null, ranking: null, national: false },
+        away: { id: r.PY || null, pid: r.JB || null, name: r.AF, short: r.AF, slug: r.WV || null, alpha2: null, ranking: null, national: false },
         state,
         statusText: '',
         score: hs != null && as != null && state !== 'pendiente' ? { home: hs, away: as, homeNT: null, awayNT: null } : null,

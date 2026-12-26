@@ -21,6 +21,8 @@ import { flashscoreRecords } from './flashscore-link.js';
 import { boxesFor } from './analysis/players.js';
 import { BLEND_VERSION, Corrector, isResult, MIN_NEW_ROWS } from './analysis/neural.js';
 import { LEVELS } from './analysis/picks.js';
+import { addPriceSums, priceSums, PRICE_TEST } from './analysis/fairprice.js';
+import { lacksClosing, readClosings, withoutRepeats } from './price-test.js';
 import { SELECTOR_METHODS, SEL_GENERAL, SEL_LADO, sideKey } from './selector.js';
 
 export { leagueKey };
@@ -31,9 +33,10 @@ export const dayPath = (date) => `data/historial/${date}.json`;
 export const rowsPath = (month) => `data/entrenamiento/${month}.json`;
 
 export const RANDOM = 'aleatorio'; // random bets: picks sorteados de los otros análisis
-const METHOD_NAME = { estadistico: 'estadístico', red_neuronal: 'red neuronal', [RANDOM]: 'random bets', [SEL_GENERAL]: 'selector general', [SEL_LADO]: 'selector por lado' };
-// Métodos que repiten picks de los análisis (no se suman al total).
-export const DERIVED = new Set([RANDOM, ...SELECTOR_METHODS]);
+const METHOD_NAME = { estadistico: 'estadístico', red_neuronal: 'red neuronal', [RANDOM]: 'random bets', [SEL_GENERAL]: 'selector general', [SEL_LADO]: 'selector por lado', [PRICE_TEST]: 'prueba de precios' };
+// Métodos que no se suman al total: repiten picks de los análisis o, como la
+// prueba de precios, se siguen aparte.
+export const DERIVED = new Set([RANDOM, ...SELECTOR_METHODS, PRICE_TEST]);
 // Resúmenes por método; los de otra versión se recalculan desde el archivo de
 // cada día (3: repara resúmenes pisados con una copia vieja de GitHub).
 const SUMMARY_VERSION = 8; // 5: por deporte y tipo de mercado; 6: por liga; 7: por liga y mercado dentro de cada deporte; 8: lados de cada mercado y selector
@@ -156,7 +159,7 @@ export async function saveAnalysis(input, { extra = [] } = {}) {
   const stored = [...results.map(compactAnalysis), ...extra.filter((a) => a.date === date)];
   const ids = new Set(stored.map((a) => a.id));
   const day = (await store.read(dayPath(date), { fresh: true })) || { date, analyses: [] };
-  day.analyses = day.analyses.filter((a) => !ids.has(a.id)).concat(stored);
+  day.analyses = day.analyses.filter((a) => !ids.has(a.id)).concat(stored.map((a) => (a.method === PRICE_TEST ? withoutRepeats(a, day) : a)));
   const names = stored.map((r) => METHOD_NAME[r.method]).join(', ').replace(/, ([^,]*)$/, ' y $1');
   await store.write(dayPath(date), day, `Historial: análisis ${names} del ${date}`);
 
@@ -252,7 +255,8 @@ export function daySummary(day) {
       addResult(m.combos, k.status, k.odds);
       if (inSum) addResult(out.combos, k.status, k.odds);
     }
-    const { byLevel: _levels, combos: _combos, bySport: _sports, byMarket: _markets, bySportMarket: _sm, bySportLeague: _sl, bySportLeagueMarket: _slm, bySportLeagueSide: _sls, byKind: _kind, ...plain } = m;
+    if (method === PRICE_TEST) m.price = priceSums([...picks.values()], day.analyses.filter((a) => a.method === PRICE_TEST).map((a) => a.check));
+    const { byLevel: _levels, combos: _combos, bySport: _sports, byMarket: _markets, bySportMarket: _sm, bySportLeague: _sl, bySportLeagueMarket: _slm, bySportLeagueSide: _sls, byKind: _kind, price: _price, ...plain } = m;
     out.byMethod[method] = plain;
   }
   out.pendingAll = out.pending + out.combos.pending + derivedPending;
@@ -308,6 +312,7 @@ export function totals(index) {
       const t = (out.methods[method] ||= methodStats());
       add(t, m);
       add(t.combos, m.combos || {});
+      if (m.price) t.price = addPriceSums(t.price, m.price);
       for (const [k, v] of Object.entries(m.byLevel || {})) add((t.byLevel[k] ||= emptyStats()), v);
       for (const [k, v] of Object.entries(m.byKind || {})) add(((t.byKind ||= {})[k] ||= emptyStats()), v);
       for (const [k, v] of Object.entries(m.bySport || {})) add((t.bySport[k] ||= emptyStats()), v);
@@ -458,7 +463,8 @@ export async function updateResults({ onProgress = () => {} } = {}) {
   const ids = new Set();
   const urls = {}; // para leer la página del partido si el API de Sofascore no responde
   const note = (x) => x.url && (urls[x.eventId] = x.url);
-  for (const date of Object.keys(index.days).filter((d) => d <= today && index.days[d].pendingAll > 0)) {
+  const noClosing = (d) => index.days[d].methods?.[PRICE_TEST]?.price?.noClose > 0;
+  for (const date of Object.keys(index.days).filter((d) => d <= today && (index.days[d].pendingAll > 0 || noClosing(d)))) {
     const day = await store.read(dayPath(date), { fresh: true });
     if (!day) continue;
     dayFiles.push(day);
@@ -582,6 +588,12 @@ export async function updateResults({ onProgress = () => {} } = {}) {
   const changedDays = [];
   for (const day of dayFiles) {
     let changed = false;
+    // Prueba de precios: cuota de cierre de los partidos que ya terminaron.
+    const tests = day.analyses.filter((a) => a.method === PRICE_TEST).flatMap((a) => a.picks);
+    if (tests.some((p) => lacksClosing(p, now))) {
+      onProgress('Prueba de precios: cuotas de cierre', 0.76);
+      if (await readClosings(tests, { now })) changed = true;
+    }
     for (const a of day.analyses) {
       for (const p of a.picks) if (resolveLeg(p, results, now)) (resolved++, (changed = true));
       for (const k of a.combos || []) {

@@ -28,7 +28,7 @@ import { basicNorm, bestByName, countryCode, matchEvent } from '../docs/js/analy
 import { offersFromApuestaTotal } from '../docs/js/analysis/markets.js';
 import { addDays, limaToday } from '../docs/js/util.js';
 import { compactDay, compactResult } from '../docs/js/data-format.js';
-import { parseFsGames, parseFsIncidents, parseFsStats, periodsFromRow, recordFromFlashscore } from '../docs/js/analysis/records.js';
+import { feedKinds, parseFsCorners, parseFsGames, parseFsIncidents, parseFsStats, periodsFromRow, recordFromFlashscore } from '../docs/js/analysis/records.js';
 import { teamStatsFrom } from '../docs/js/analysis/teamstats.js';
 
 const OUT = path.resolve(process.argv[2] || 'site', 'data/fuente');
@@ -386,7 +386,7 @@ async function main() {
     wanted.filter((w) => w.ev.state === 'finalizado'),
     async ({ key, date, ev }) => {
       try {
-        const kinds = ev.sport === 'tennis' ? ['st', 'sui', 'mh'] : ['st', 'sui'];
+        const kinds = feedKinds(ev.sport);
         const f = await feedsCached(ev.id, kinds);
         if (f.sui == null && f.st == null) return;
         const record = recordFromFlashscore({
@@ -397,6 +397,7 @@ async function main() {
           incidents: f.sui ? parseFsIncidents(f.sui, ev.sport) : null,
           stats: f.st ? parseFsStats(f.st, ev.sport) : null,
           games: f.mh ? parseFsGames(f.mh) : null,
+          corners: f.lc ? parseFsCorners(f.lc, ev.home.name, ev.away.name) : null,
         });
         (results[date] ||= {})[key] = compactResult(ev, { per: record.per || null, record });
         records++;

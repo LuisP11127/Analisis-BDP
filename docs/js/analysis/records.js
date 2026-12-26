@@ -7,6 +7,10 @@ import { clean, SET_SPORTS } from './catalog.js';
 
 // ---- Flashscore ----
 
+// Feeds de detalle que hacen falta para liquidar un partido terminado: st
+// estadísticas, sui incidencias, mh punto a punto (tenis), lc comentario (fútbol: córners).
+export const feedKinds = (sport) => ['st', 'sui', ...(sport === 'tennis' ? ['mh'] : []), ...(sport === 'football' ? ['lc'] : [])];
+
 // Feed de Flashscore conservando la primera aparición de cada campo (en las
 // incidencias "IK" se repite: gol y asistencia).
 export function parseFeedFirst(text = '') {
@@ -21,6 +25,19 @@ export function parseFeedFirst(text = '') {
       }
       return fields;
     });
+}
+
+// Incidencias: un registro puede traer varios pasos ("Penal concedido" + "Penal",
+// "Tarjeta amarilla" + "Tarjeta roja"). Lista de { kind, sub } en orden.
+function incidentSteps(record) {
+  const steps = [];
+  for (const part of record.split('¬')) {
+    const i = part.indexOf('÷');
+    const k = part.slice(0, i);
+    if (k === 'IK') steps.push({ kind: clean(part.slice(i + 1)), sub: '' });
+    else if (k === 'IL' && steps.length) steps[steps.length - 1].sub = clean(part.slice(i + 1));
+  }
+  return steps;
 }
 
 // "1er Tiempo" → h1, "2º Cuarto" → p2, "3er Set" → s3, "1a Entrada" / "2" → i1 / i2, "Partido" → ft.
@@ -114,11 +131,12 @@ export function parseFsStats(text, sport) {
     if (h == null || a == null) continue;
     ((stats[code] ||= {})[scope] ||= [h, a]);
   }
-  // Tarjetas: amarillas + rojas (cada tarjeta cuenta 1).
+  // Tarjetas: amarillas + rojas (cada tarjeta cuenta 1). Sin rojas, Flashscore
+  // no manda la fila: son cero.
   if (stats.yellows) {
     stats.cards = {};
     for (const [sc, y] of Object.entries(stats.yellows)) {
-      const r = stats.reds?.[sc] || [0, 0];
+      const r = ((stats.reds ||= {})[sc] ||= [0, 0]);
       stats.cards[sc] = [y[0] + r[0], y[1] + r[1]];
     }
   }
@@ -159,38 +177,47 @@ export function parseFsIncidents(text, sport) {
     const s = ((extra[code] ||= {}).ft ||= [0, 0]);
     s[side] += n;
   };
-  for (const r of parseFeedFirst(text)) {
+  let shootout = false; // tanda de penales: no son penales ni goles del partido
+  for (const record of String(text).split('~').filter(Boolean)) {
+    const r = parseFeedFirst(record)[0];
     if (r.AC !== undefined) {
       perIndex++;
       labels.push(r.AC);
+      shootout = /^penal(es|tis|ties)|shootout|tanda/.test(clean(r.AC));
       per.push([r.IG === 'X' ? 'X' : Number(r.IG), r.IH === 'X' ? 'X' : Number(r.IH)]);
       const set = ['RC', 'RD', 'RE', 'RF', 'RG'].find((k) => r[k] !== undefined);
       if (set) duration[`s${perIndex + 1}`] = hoursToMin(r[set]);
       continue;
     }
     if (r.RB !== undefined) duration.ft = hoursToMin(r.RB);
-    if (r.III === undefined || !r.IK) continue;
+    if (r.III === undefined || !r.IK || shootout) continue;
     const team = r.IA === '1' ? 'home' : r.IA === '2' ? 'away' : null;
     if (!team) continue;
     const side = team === 'home' ? 0 : 1;
     const min = minuteOf(r.IB, { perIndex, perMinutes: PERIOD_MINUTES[sport] && sport !== 'football' ? PERIOD_MINUTES[sport] : 0 });
-    const kind = clean(r.IK);
-    const sub = clean(r.IL || '');
-    let k = null;
-    if (/^gol en propia/.test(kind)) k = 'og';
-    else if (/^penalti fallado|^penal fallado/.test(kind)) k = 'pen';
-    else if (/^(gol|touchdown|field goal|punto extra|safety|conversion|ensayo)/.test(kind)) k = /penal/.test(sub) || /penal/.test(kind) ? 'pengoal' : 'goal';
-    else if (/^tarjeta roja|^tarjeta amarilla\/roja|segunda amarilla/.test(kind)) k = 'red';
-    else if (/^tarjeta amarilla/.test(kind)) k = 'card';
-    else if (/^penalizacion/.test(kind)) {
-      const m = kind.match(/(\d+)\s*min/);
-      if (m) add('pim', side, Number(m[1]));
+    const push = (k) => events.push({ k, team, min, per: Math.max(0, perIndex) });
+    const steps = incidentSteps(record);
+    // Penal: Flashscore lo da en dos pasos, "Penal concedido" y luego "Penal"
+    // (gol) o "Penal fallado". "Penal anulado" (VAR) no cuenta.
+    if (steps.some((x) => /^penal(ti)? (concedido|fallado)|^penal(ti)?$/.test(x.kind))) {
+      push(steps.some((x) => /^penal(ti)?$/.test(x.kind)) ? 'pengoal' : 'pen');
+      continue;
     }
-    if (!k) continue;
-    if (k === 'goal' && /superioridad/.test(sub)) add('ppg', side);
-    if (k === 'goal' && /inferioridad/.test(sub)) add('shg', side);
-    if (k === 'goal' && /puerta vacia/.test(sub)) add('eng', side);
-    events.push({ k, team, min, per: Math.max(0, perIndex) });
+    for (const { kind, sub } of steps) {
+      if (/^gol en propia/.test(kind)) push('og');
+      else if (/^(gol|touchdown|field goal|punto extra|safety|conversion|ensayo)/.test(kind) && !/fallad|errad/.test(kind)) {
+        const k = /penal/.test(sub) || /penal/.test(kind) ? 'pengoal' : 'goal';
+        push(k);
+        if (k === 'goal' && /superioridad/.test(sub)) add('ppg', side);
+        if (k === 'goal' && /inferioridad/.test(sub)) add('shg', side);
+        if (k === 'goal' && /puerta vacia/.test(sub)) add('eng', side);
+      } else if (/^tarjeta roja|^tarjeta amarilla\/roja|segunda amarilla/.test(kind)) push('red');
+      else if (/^tarjeta amarilla/.test(kind)) push('card');
+      else if (/^penalizacion/.test(kind)) {
+        const m = kind.match(/(\d+)\s*min/);
+        if (m) add('pim', side, Number(m[1]));
+      }
+    }
   }
   return { per, labels, events, stats: extra, duration };
 }
@@ -199,6 +226,43 @@ const hoursToMin = (t) => {
   const m = String(t || '').match(/^(\d+):(\d+)$/);
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
+
+// df_lc_1_<id> (fútbol): comentario en vivo. Es el único dato de Flashscore que
+// dice quién sacó cada córner y cuándo. Los registros vienen del último al
+// primero. Devuelve [{ k: 'corner', team, min }] en orden.
+export function parseFsCorners(text, home, away) {
+  const out = [];
+  let last = 0;
+  for (const r of parseFeedFirst(text).reverse()) {
+    if (r.MB === undefined) continue;
+    const min = minuteOf(r.MB) ?? last;
+    last = min;
+    if (r.MC !== 'corner') continue;
+    const team = cornerTaker(r.MD, home, away);
+    out.push({ k: 'corner', team, min });
+  }
+  return out;
+}
+
+// Equipo que saca el córner: el primero que nombra la frase ("Un córner
+// ejecutado por Everton es abortado por Lynch (Fleetwood)"). El comentario a
+// veces usa otro nombre (Leeds Utd / Leeds United, Olympiacos / Olympiakos): si
+// el nombre completo no aparece, se busca el comienzo de sus palabras propias.
+const COMMON_WORDS = new Set(['club', 'real', 'united', 'city', 'sporting', 'atletico', 'deportivo', 'football', 'racing', 'union']);
+function cornerTaker(text, home, away) {
+  const t = clean(text);
+  const words = (name) => clean(name).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !COMMON_WORDS.has(w)).map((w) => w.slice(0, 5));
+  const position = (name, other) => {
+    const full = t.indexOf(clean(name));
+    if (full >= 0) return full;
+    const rival = new Set(words(other));
+    const at = words(name).filter((w) => !rival.has(w)).map((w) => t.search(new RegExp(`\\b${w}`))).filter((i) => i >= 0);
+    return at.length ? Math.min(...at) : Infinity;
+  };
+  const h = position(home, away);
+  const a = position(away, home);
+  return h === a ? null : h < a ? 'home' : 'away';
+}
 
 // df_mh_1_<id> (tenis): juego a juego, quién sacó y quién ganó.
 export function parseFsGames(text) {
@@ -247,7 +311,7 @@ export function periodsFromRow(r, sport) {
 const N_REG = { football: 2, futsal: 2, handball: 2, rugby: 2, 'ice-hockey': 3, floorball: 3, bandy: 2, basketball: 4, 'american-football': 4, waterpolo: 4, 'aussie-rules': 4, baseball: 9 };
 
 // Registro a partir de lo que haya de Flashscore. row: { state, score, per? }
-export function recordFromFlashscore({ sport, state, final, per, incidents, stats, games, winner }) {
+export function recordFromFlashscore({ sport, state, final, per, incidents, stats, games, winner, corners }) {
   const rec = { sport, state, final: final || null };
   const inc = incidents || null;
   const periods = inc?.per?.length ? inc.per : per || null;
@@ -265,6 +329,14 @@ export function recordFromFlashscore({ sport, state, final, per, incidents, stat
     }
   }
   if (inc?.events?.length) rec.events = inc.events.slice().sort((a, b) => a.min - b.min);
+  // Córners del comentario: el primero siempre; la secuencia completa (minutos,
+  // carreras, último) solo si cuadra con la estadística del partido.
+  if (corners?.length) {
+    if (corners[0].team) rec.firstCorner = { team: corners[0].team, min: corners[0].min };
+    const count = (side) => corners.filter((c) => c.team === side).length;
+    const total = stats?.corners?.ft;
+    if (total && corners.every((c) => c.team) && count('home') === total[0] && count('away') === total[1]) rec.events = [...(rec.events || []), ...corners].sort((a, b) => a.min - b.min);
+  }
   const st = { ...(stats || {}) };
   for (const [code, v] of Object.entries(inc?.stats || {})) if (!st[code]) st[code] = v;
   if (Object.keys(st).length) rec.stats = st;
@@ -397,7 +469,10 @@ export function mergeRecords(a, b) {
   if (!a) return b || null;
   if (!b) return a;
   const out = { ...b, ...a };
-  for (const k of ['per', 'final', 'events', 'games', 'duration', 'nReg']) if (out[k] == null) out[k] = b[k] ?? a[k];
+  for (const k of ['per', 'final', 'events', 'games', 'duration', 'nReg', 'firstCorner']) if (out[k] == null) out[k] = b[k] ?? a[k];
+  // Sofascore no trae los córners uno por uno: se suman los de Flashscore.
+  const isCorner = (e) => e.k === 'corner';
+  if (a.events && b.events?.some(isCorner) && !a.events.some(isCorner)) out.events = [...a.events, ...b.events.filter(isCorner)].sort((x, y) => x.min - y.min);
   if (a.stats || b.stats) {
     out.stats = { ...(b.stats || {}) };
     for (const [code, v] of Object.entries(a.stats || {})) out.stats[code] = { ...(out.stats[code] || {}), ...v };
@@ -408,7 +483,7 @@ export function mergeRecords(a, b) {
 
 // ---- Formato compacto para publicar ----
 
-const KINDS = ['goal', 'pengoal', 'og', 'pen', 'card', 'red'];
+const KINDS = ['goal', 'pengoal', 'og', 'pen', 'card', 'red', 'corner'];
 export function compactRecord(rec) {
   if (!rec) return null;
   const out = {};
@@ -418,6 +493,7 @@ export function compactRecord(rec) {
   if (rec.final) out.f = rec.final;
   if (rec.winner) out.w = rec.winner;
   if (rec.events?.length) out.e = rec.events.map((e) => [KINDS.indexOf(e.k), e.team === 'home' ? 0 : 1, Math.round(e.min * 100) / 100]);
+  if (rec.firstCorner) out.c = [rec.firstCorner.team === 'home' ? 0 : 1, Math.round(rec.firstCorner.min * 100) / 100];
   if (rec.stats) out.s = rec.stats;
   if (rec.games?.length) out.g = rec.games.map((x) => `${x.s}${x.w === 'home' ? 1 : 2}${x.srv === 'home' ? 1 : x.srv === 'away' ? 2 : 0}`).join(',');
   if (rec.duration) out.d = rec.duration;
@@ -433,6 +509,7 @@ export function expandRecord(c, sport, state) {
   if (c.f) rec.final = c.f;
   if (c.w) rec.winner = c.w;
   if (c.e) rec.events = c.e.map(([k, t, min]) => ({ k: KINDS[k], team: t ? 'away' : 'home', min }));
+  if (c.c) rec.firstCorner = { team: c.c[0] ? 'away' : 'home', min: c.c[1] };
   if (c.s) rec.stats = c.s;
   if (c.g) {
     rec.games = c.g.split(',').map((x) => ({ s: Number(x[0]), w: x[1] === '1' ? 'home' : 'away', srv: x[2] === '1' ? 'home' : x[2] === '2' ? 'away' : null }));

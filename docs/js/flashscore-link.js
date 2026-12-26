@@ -4,7 +4,7 @@
 //  - al liquidar: incidencias y estadísticas del partido terminado.
 import * as ext from './ext.js';
 import { matchEvent } from './analysis/matching.js';
-import { parseFsGames, parseFsIncidents, parseFsStats, recordFromFlashscore, recordFromSofascore } from './analysis/records.js';
+import { feedKinds, parseFsCorners, parseFsGames, parseFsIncidents, parseFsStats, recordFromFlashscore, recordFromSofascore } from './analysis/records.js';
 import { mergeTeamStats, teamStatsFrom } from './analysis/teamstats.js';
 import { groupBy, limaDateOf, limaToday } from './util.js';
 
@@ -84,7 +84,7 @@ export async function flashscoreRecords(legs) {
   for (const [id, fs] of found) {
     if (fs.state !== 'finalizado') continue;
     try {
-      const kinds = fs.sport === 'tennis' ? ['st', 'sui', 'mh'] : ['st', 'sui'];
+      const kinds = feedKinds(fs.sport);
       const f = await ext.call('flashscore', 'getMatchFeeds', { fsId: fs.id, kinds }, { timeout: 60000 });
       out.set(
         id,
@@ -95,6 +95,7 @@ export async function flashscoreRecords(legs) {
           incidents: f.sui ? parseFsIncidents(f.sui, fs.sport) : null,
           stats: f.st ? parseFsStats(f.st, fs.sport) : null,
           games: f.mh ? parseFsGames(f.mh) : null,
+          corners: f.lc ? parseFsCorners(f.lc, fs.home.name, fs.away.name) : null,
         }),
       );
     } catch {
